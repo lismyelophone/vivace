@@ -478,18 +478,29 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
     <h1 style="font-family:var(--font-head);font-size:2rem;font-weight:600;color:var(--text);margin-bottom:.4rem">Панель управления <span class="admin-badge">ADMIN</span></h1>
     <p style="color:var(--text-muted);margin-bottom:2rem;font-size:.84rem">Студия «Виваче»</p>
     <div class="admin-actions">
-      <button class="btn btn-primary btn-sm" onclick="openM('modal-student')">+ Ученик</button>
-      <button class="btn btn-outline btn-sm" onclick="openM('modal-ensemble')">+ Ансамбль</button>
+      <button class="btn btn-primary btn-sm" onclick="openNewStudentModal()">+ Ученик</button>
+      <button class="btn btn-outline btn-sm" onclick="openNewEnsembleModal()">+ Ансамбль</button>
       <button class="btn btn-outline btn-sm" onclick="openM('modal-afisha')">+ Афиша</button>
+      <button class="btn btn-outline btn-sm" onclick="openMetodiki()">🎼 Методики распевок</button>
       <button class="btn btn-outline btn-sm" onclick="openHashtags()">🏷 Хэштеги</button>
     </div>
     <div class="cols2">
-      <div class="block"><div class="block-title">👥 Ученики</div><div id="adm-students"></div><button class="add-dashed" onclick="openM('modal-student')" style="margin-top:.5rem">+ Новый ученик</button></div>
-      <div class="block"><div class="block-title">🎶 Ансамбли</div><div id="adm-ensembles"></div><button class="add-dashed" onclick="openM('modal-ensemble')" style="margin-top:.5rem">+ Новый ансамбль</button></div>
+      <div class="block"><div class="block-title">👥 Ученики</div><div id="adm-students"></div><button class="add-dashed" onclick="openNewStudentModal()" style="margin-top:.5rem">+ Новый ученик</button></div>
+      <div class="block"><div class="block-title">🎶 Ансамбли</div><div id="adm-ensembles"></div><button class="add-dashed" onclick="openNewEnsembleModal()" style="margin-top:.5rem">+ Новый ансамбль</button></div>
     </div>
     <div class="block"><div class="block-title">📅 Мероприятия</div><div id="adm-afisha"></div></div>
 
     
+  </div>
+</div>
+
+<div id="page-metodiki" class="page">
+  <div class="inner-page">
+    <button class="page-back" onclick="sp('page-admin')">← В панель управления</button>
+    <h1 style="font-family:var(--font-head);font-size:2rem;font-weight:600;color:var(--text);margin-bottom:.4rem">Методики распевок</h1>
+    <p style="color:var(--text-muted);margin-bottom:1.4rem;font-size:.84rem">Папки с аудио-распевками. Из них можно закинуть распевку прямо в кабинет ученика.</p>
+    <button class="add-dashed" onclick="createMetFolder()" style="margin-bottom:1.2rem">+ Новая папка</button>
+    <div id="met-folders"></div>
   </div>
 </div>
 
@@ -555,6 +566,7 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
               <input type="file" id="st-rasp-inp" multiple accept="audio/*" onchange="handleMedia(event,'st-raspevki-list','raspevki_student')">
               <div class="upload-icon">🎙</div><p>Загрузить распевку (MP3, WAV)</p>
             </div>
+            <button class="add-dashed" onclick="openMetPicker()" style="margin-bottom:.9rem">📂 Добавить из методики</button>
             <div class="upload-progress" id="prog-raspevki">
               <div class="upload-progress-label"><span id="prog-raspevki-name">Загрузка...</span><span id="prog-raspevki-pct">0%</span></div>
               <div class="upload-progress-bar"><div class="upload-progress-fill" id="prog-raspevki-fill"></div></div>
@@ -826,6 +838,10 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
   </div>
   <button class="btn btn-primary" onclick="createAfisha()" style="width:100%">Добавить</button>
 </div></div>
+<div class="modal-ov" id="modal-met-picker"><div class="modal">
+  <button class="modal-x" onclick="closeM('modal-met-picker')">×</button><h2>Добавить распевку из методики</h2>
+  <div id="met-picker-body" style="max-height:60vh;overflow-y:auto"></div>
+</div></div>
 <div class="modal-ov" id="modal-add-song"><div class="modal">
   <button class="modal-x" onclick="closeM('modal-add-song')">×</button><h2>Новая песня</h2>
   <div class="form-g"><label class="form-label">Название</label><input class="form-input" id="sng-n" placeholder="Название песни"></div>
@@ -951,10 +967,10 @@ async function renderAdm() {
     dbGetCached("events","order=date.asc")
   ]);
   document.getElementById("adm-students").innerHTML = (ss && ss.length)
-    ? ss.map(s => `<div class="al-item"><span class="al-link" onclick="openSt('${s.id}')">${s.name}</span><div style="display:flex;gap:.7rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${s.login}</span><button class="al-del" onclick="delSt('${s.id}')">✕</button></div></div>`).join("")
+    ? ss.map(s => `<div class="al-item"><span class="al-link" onclick="openSt('${s.id}')">${s.name}</span><div style="display:flex;gap:.6rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${s.login}</span><button class="al-del" onclick="editSt('${s.id}')" title="Редактировать" style="color:var(--indigo-light)">✏</button><button class="al-del" onclick="delSt('${s.id}')">✕</button></div></div>`).join("")
     : '<p style="color:var(--text-dim);font-size:.82rem">Нет учеников</p>';
   document.getElementById("adm-ensembles").innerHTML = (es && es.length)
-    ? es.map(e => `<div class="al-item"><span class="al-link" onclick="openEn('${e.id}')">${e.name}</span><div style="display:flex;gap:.7rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${e.login}</span><button class="al-del" onclick="delEn('${e.id}')">✕</button></div></div>`).join("")
+    ? es.map(e => `<div class="al-item"><span class="al-link" onclick="openEn('${e.id}')">${e.name}</span><div style="display:flex;gap:.6rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${e.login}</span><button class="al-del" onclick="editEn('${e.id}')" title="Редактировать" style="color:var(--indigo-light)">✏</button><button class="al-del" onclick="delEn('${e.id}')">✕</button></div></div>`).join("")
     : '<p style="color:var(--text-dim);font-size:.82rem">Нет ансамблей</p>';
   document.getElementById("adm-afisha").innerHTML = (evs && evs.length)
     ? evs.map(a => `<div class="al-item"><span style="color:var(--text-muted)">${a.icon} ${a.title} — ${a.date}</span><button class="al-del" onclick="delAfisha('${a.id}')">✕</button></div>`).join("")
@@ -1400,6 +1416,109 @@ async function delStudio(mid, lid, eid, ctx) {
 async function saveNote(mid, ctx, val) {
   if (ctx==="student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const media=Array.isArray(r[0].media)?r[0].media:[]; const m=media.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("students","id=eq."+curSt,{media}); cacheInvalidate("students"); } } }
   else if (ctx==="ensemble"&&curEn) { const r=await dbGetCached("ensembles","id=eq."+curEn); if(r&&r[0]) { const media=Array.isArray(r[0].media)?r[0].media:[]; const m=media.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("ensembles","id=eq."+curEn,{media}); } } }
+  else if (ctx==="raspevki_student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const raspevki=Array.isArray(r[0].raspevki)?r[0].raspevki:[]; const m=raspevki.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("students","id=eq."+curSt,{raspevki}); cacheInvalidate("students"); } } }
+}
+
+// ── Методики распевок (хранится в таблице settings, key='metodiki') ──
+async function getSetting(key) {
+  const rows = await dbGet("settings","key=eq."+encodeURIComponent(key));
+  return rows && rows.length ? rows[0].value : null;
+}
+async function setSetting(key, value) {
+  const rows = await dbGet("settings","key=eq."+encodeURIComponent(key));
+  if (rows && rows.length) await dbPatch("settings","key=eq."+encodeURIComponent(key), {value});
+  else await dbPost("settings", {key, value});
+}
+async function loadMetLib() {
+  const raw = await getSetting("metodiki");
+  if (!raw) return {folders:[]};
+  try { const p = JSON.parse(raw); return (p && Array.isArray(p.folders)) ? p : {folders:[]}; }
+  catch(e) { return {folders:[]}; }
+}
+async function saveMetLib(lib) { await setSetting("metodiki", JSON.stringify(lib)); }
+
+function openMetodiki() { sp("page-metodiki"); renderMetAdmin(); }
+
+async function renderMetAdmin() {
+  const lib = await loadMetLib();
+  const el = document.getElementById("met-folders");
+  if (!lib.folders.length) { el.innerHTML = '<p style="color:var(--text-dim);font-size:.85rem">Пока нет ни одной папки. Создайте первую.</p>'; return; }
+  el.innerHTML = lib.folders.map(f => `
+    <div class="collapsible-block">
+      <div class="collapsible-header" onclick="toggleCollapsible(this)">
+        <span class="collapsible-title">📁 ${f.name}</span>
+        <span class="collapsible-arrow">▼</span>
+      </div>
+      <div class="collapsible-body">
+        <div class="upload-zone" onclick="document.getElementById('met-inp-${f.id}').click()">
+          <input type="file" id="met-inp-${f.id}" multiple accept="audio/*" style="display:none" onchange="handleMetUpload(event,'${f.id}')">
+          <div class="upload-icon">🎙</div><p>Загрузить распевку в папку (MP3, WAV)</p>
+        </div>
+        <div class="upload-progress" id="prog-met-${f.id}">
+          <div class="upload-progress-label"><span id="prog-met-${f.id}-name">Загрузка...</span><span id="prog-met-${f.id}-pct">0%</span></div>
+          <div class="upload-progress-bar"><div class="upload-progress-fill" id="prog-met-${f.id}-fill"></div></div>
+        </div>
+        <div>${f.items.length ? f.items.map(it => `<div class="al-item"><span>🎵 ${it.name}</span><div style="display:flex;gap:.6rem;align-items:center"><audio controls src="${it.url}" style="height:28px;max-width:160px"></audio><button class="al-del" onclick="delMetItem('${f.id}','${it.id}')">✕</button></div></div>`).join("") : '<p style="color:var(--text-dim);font-size:.8rem">Папка пуста</p>'}</div>
+        <button class="al-del" onclick="delMetFolder('${f.id}')" style="margin-top:.8rem">✕ Удалить папку</button>
+      </div>
+    </div>`).join("");
+}
+
+async function createMetFolder() {
+  const name = prompt("Название папки:"); if (!name || !name.trim()) return;
+  const lib = await loadMetLib();
+  lib.folders.push({id:"mf"+Date.now(), name:name.trim(), items:[]});
+  load(true); await saveMetLib(lib); load(false); renderMetAdmin(); toast("Папка создана");
+}
+async function delMetFolder(fid) {
+  if (!confirm("Удалить папку со всеми распевками внутри?")) return;
+  const lib = await loadMetLib();
+  lib.folders = lib.folders.filter(f => f.id !== fid);
+  load(true); await saveMetLib(lib); load(false); renderMetAdmin(); toast("Папка удалена");
+}
+async function delMetItem(fid, iid) {
+  const lib = await loadMetLib();
+  const f = lib.folders.find(x => x.id === fid); if (!f) return;
+  f.items = f.items.filter(i => i.id !== iid);
+  load(true); await saveMetLib(lib); load(false); renderMetAdmin(); toast("Распевка удалена");
+}
+async function handleMetUpload(event, fid) {
+  const files = event.target.files; if (!files.length) return;
+  load(true);
+  const lib = await loadMetLib();
+  const f = lib.folders.find(x => x.id === fid); if (!f) { load(false); return; }
+  for (const file of Array.from(files)) {
+    const url = await uploadToStorage(file, "met-"+fid);
+    if (!url) { toast("Ошибка загрузки: " + file.name); continue; }
+    f.items.push({id:"mi"+Date.now()+Math.random(), name:file.name, url});
+  }
+  await saveMetLib(lib); load(false); event.target.value = ""; renderMetAdmin(); toast("Загружено");
+}
+
+// ── Пикер: закинуть распевку из методики прямо в ЛК ученика ──
+async function openMetPicker() {
+  if (!curSt) return;
+  const lib = await loadMetLib();
+  const body = document.getElementById("met-picker-body");
+  if (!lib.folders.length) { body.innerHTML = '<p style="color:var(--text-dim);font-size:.85rem">В библиотеке методик пока пусто. Добавьте распевки в разделе «Методики распевок» в панели управления.</p>'; }
+  else {
+    body.innerHTML = lib.folders.map(f => `
+      <div style="margin-bottom:1rem">
+        <div style="font-family:var(--font-head);font-size:.92rem;color:var(--indigo-light);margin-bottom:.4rem">📁 ${f.name}</div>
+        ${f.items.length ? f.items.map(it => `<div class="al-item"><span>🎵 ${it.name}</span><button class="btn btn-outline btn-sm" onclick="pushMetToStudent('${f.id}','${it.id}')">+ Добавить</button></div>`).join("") : '<p style="color:var(--text-dim);font-size:.78rem">Папка пуста</p>'}
+      </div>`).join("");
+  }
+  openM("modal-met-picker");
+}
+async function pushMetToStudent(fid, iid) {
+  const lib = await loadMetLib();
+  const f = lib.folders.find(x => x.id === fid); if (!f) return;
+  const it = f.items.find(x => x.id === iid); if (!it) return;
+  const r = await dbGetCached("students","id=eq."+curSt); if (!r || !r[0]) return;
+  const raspevki = [{id:"m"+Date.now()+Math.random(), name:it.name, type:"audio", url:it.url, date:new Date().toLocaleDateString("ru"), note:""}, ...(Array.isArray(r[0].raspevki)?r[0].raspevki:[])];
+  load(true); delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{raspevki}); cacheInvalidate("students"); load(false);
+  renderMediaList("st-raspevki-list", raspevki, "raspevki_student");
+  closeM("modal-met-picker"); toast("Распевка добавлена ученику");
 }
 
 function triggerPh(type) { if (CU !== "admin" && !(CU && CU.type === type)) return; document.getElementById((type==="student"?"st":"en")+"-ph-inp").click(); }
@@ -1461,6 +1580,76 @@ async function createEnsemble() {
   const c = await dbGetCached("ensembles","login=eq."+encodeURIComponent(l)); if (c&&c.length) { toast("Логин занят"); return; }
   load(true); cacheInvalidate("ensembles"); await dbPost("ensembles",{id:"e"+Date.now(),name:n,descr:d,login:l,pass:p,theory:"",photo:null,media:[],studio:[],songs:[],news:[],videolinks:[]}); load(false);
   closeM("modal-ensemble"); renderAdm(); toast("Ансамбль создан: "+n);
+}
+function openNewStudentModal() {
+  window._editStId = null;
+  ["ns-n","ns-r","ns-l","ns-p"].forEach(id=>document.getElementById(id).value="");
+  document.querySelector("#modal-student h2").textContent = "Новый ученик";
+  document.querySelector("#modal-student .btn-primary").textContent = "Создать";
+  document.querySelector("#modal-student .btn-primary").onclick = createStudent;
+  openM("modal-student");
+}
+function openNewEnsembleModal() {
+  window._editEnId = null;
+  ["ne-n","ne-d","ne-l","ne-p"].forEach(id=>document.getElementById(id).value="");
+  document.querySelector("#modal-ensemble h2").textContent = "Новый ансамбль";
+  document.querySelector("#modal-ensemble .btn-primary").textContent = "Создать";
+  document.querySelector("#modal-ensemble .btn-primary").onclick = createEnsemble;
+  openM("modal-ensemble");
+}
+async function editSt(id) {
+  const rows = await dbGetCached("students","id=eq."+id);
+  if (!rows||!rows.length) return;
+  const s = rows[0];
+  document.getElementById("ns-n").value = s.name || "";
+  document.getElementById("ns-r").value = s.role || "";
+  document.getElementById("ns-l").value = s.login || "";
+  document.getElementById("ns-p").value = s.pass || "";
+  window._editStId = id;
+  document.querySelector("#modal-student h2").textContent = "Редактировать ученика";
+  document.querySelector("#modal-student .btn-primary").textContent = "Сохранить изменения";
+  document.querySelector("#modal-student .btn-primary").onclick = saveEditSt;
+  openM("modal-student");
+}
+async function saveEditSt() {
+  const id = window._editStId; if (!id) return;
+  const n=document.getElementById("ns-n").value.trim(), r=document.getElementById("ns-r").value.trim()||"Эстрадный вокал", l=document.getElementById("ns-l").value.trim(), p=document.getElementById("ns-p").value.trim();
+  if (!n||!l||!p) { toast("Заполните все поля"); return; }
+  const c = await dbGetCached("students","login=eq."+encodeURIComponent(l));
+  if (c&&c.length&&c[0].id!==id) { toast("Логин занят"); return; }
+  load(true); cacheInvalidate("students"); await dbPatch("students","id=eq."+id,{name:n,role:r,login:l,pass:p}); load(false);
+  closeM("modal-student"); window._editStId = null;
+  document.querySelector("#modal-student h2").textContent = "Новый ученик";
+  document.querySelector("#modal-student .btn-primary").textContent = "Создать";
+  document.querySelector("#modal-student .btn-primary").onclick = createStudent;
+  delete _entityCache["st_"+id]; renderAdm(); toast("Изменения сохранены");
+}
+async function editEn(id) {
+  const rows = await dbGetCached("ensembles","id=eq."+id);
+  if (!rows||!rows.length) return;
+  const e = rows[0];
+  document.getElementById("ne-n").value = e.name || "";
+  document.getElementById("ne-d").value = e.descr || "";
+  document.getElementById("ne-l").value = e.login || "";
+  document.getElementById("ne-p").value = e.pass || "";
+  window._editEnId = id;
+  document.querySelector("#modal-ensemble h2").textContent = "Редактировать ансамбль";
+  document.querySelector("#modal-ensemble .btn-primary").textContent = "Сохранить изменения";
+  document.querySelector("#modal-ensemble .btn-primary").onclick = saveEditEn;
+  openM("modal-ensemble");
+}
+async function saveEditEn() {
+  const id = window._editEnId; if (!id) return;
+  const n=document.getElementById("ne-n").value.trim(), d=document.getElementById("ne-d").value.trim()||"Вокальный ансамбль", l=document.getElementById("ne-l").value.trim(), p=document.getElementById("ne-p").value.trim();
+  if (!n||!l||!p) { toast("Заполните все поля"); return; }
+  const c = await dbGetCached("ensembles","login=eq."+encodeURIComponent(l));
+  if (c&&c.length&&c[0].id!==id) { toast("Логин занят"); return; }
+  load(true); cacheInvalidate("ensembles"); await dbPatch("ensembles","id=eq."+id,{name:n,descr:d,login:l,pass:p}); load(false);
+  closeM("modal-ensemble"); window._editEnId = null;
+  document.querySelector("#modal-ensemble h2").textContent = "Новый ансамбль";
+  document.querySelector("#modal-ensemble .btn-primary").textContent = "Создать";
+  document.querySelector("#modal-ensemble .btn-primary").onclick = createEnsemble;
+  delete _entityCache["en_"+id]; renderAdm(); toast("Изменения сохранены");
 }
 function handleAfImg(e) {
   const f=e.target.files[0]; if(!f) return;
