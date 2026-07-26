@@ -77,6 +77,14 @@ header{position:sticky;top:0;z-index:100;background:rgba(10,10,15,0.95);backdrop
 .afisha-body p{font-size:0.77rem;color:var(--text-dim);font-weight:300;}
 .afisha-del{background:none;border:none;cursor:pointer;color:var(--text-dim);font-size:0.72rem;margin-top:.4rem;font-family:var(--font-body);}
 .afisha-del:hover{color:#e55;}
+.afisha-lightbox{display:none;position:fixed;inset:0;z-index:999;background:rgba(5,5,8,0.94);align-items:center;justify-content:center;cursor:zoom-out;}
+.afisha-lightbox.open{display:flex;}
+.afisha-lightbox img{max-width:88vw;max-height:88vh;object-fit:contain;border-radius:6px;box-shadow:0 20px 60px rgba(0,0,0,0.6);}
+.afisha-lightbox-x{position:absolute;top:1.5rem;right:2rem;color:#fff;font-size:2rem;background:none;border:none;cursor:pointer;line-height:1;opacity:.8;}
+.afisha-lightbox-x:hover{opacity:1;}
+@media(min-width:769px){
+  .afisha-poster img{cursor:zoom-in;}
+}
 .add-dashed{width:100%;padding:.65rem;background:rgba(61,59,142,0.06);border:1px dashed var(--border);border-radius:var(--radius-lg);color:var(--text-dim);cursor:pointer;font-family:var(--font-body);font-size:0.83rem;transition:all .2s;text-align:center;}
 .add-dashed:hover{border-color:var(--indigo-light);color:var(--indigo-light);}
 .contacts-grid{display:grid;grid-template-columns:1fr 1fr;gap:3rem;}
@@ -791,6 +799,10 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
   <div id="login-err" style="color:#e55;font-size:.78rem;margin-bottom:.7rem;display:none"></div>
   <button class="btn btn-primary" id="login-btn" onclick="doLogin()" style="width:100%">Войти</button>
 </div></div>
+<div class="afisha-lightbox" id="afisha-lightbox" onclick="closeAfishaLightbox()">
+  <button class="afisha-lightbox-x" onclick="closeAfishaLightbox()">×</button>
+  <img id="afisha-lightbox-img" src="" alt="">
+</div>
 <div class="modal-ov" id="modal-student"><div class="modal">
   <button class="modal-x" onclick="closeM('modal-student')">×</button><h2>Новый ученик</h2>
   <div class="form-g"><label class="form-label">Имя</label><input class="form-input" id="ns-n" placeholder="Анна Иванова"></div>
@@ -940,6 +952,17 @@ function backInner() { if (CU === "admin") { sp("page-admin"); renderAdm(); } el
 function backSong() { if (prevSngPage === "student") sp("page-student"); else if (prevSngPage === "ensemble") sp("page-ensemble"); else goHome(); }
 
 let _afishaCache = null;
+function openAfishaLightbox(url, ev) {
+  if (window.innerWidth < 769) return; // на телефоне не открываем
+  if (ev) ev.stopPropagation();
+  document.getElementById("afisha-lightbox-img").src = url;
+  document.getElementById("afisha-lightbox").classList.add("open");
+}
+function closeAfishaLightbox() {
+  document.getElementById("afisha-lightbox").classList.remove("open");
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeAfishaLightbox(); });
+
 async function renderAfisha(forceReload) {
   const g = document.getElementById("afisha-grid");
   if (!_afishaCache || forceReload) {
@@ -949,7 +972,7 @@ async function renderAfisha(forceReload) {
   if (!rows || !rows.length) { g.innerHTML = '<div class="empty-s">Мероприятий пока нет</div>'; return; }
   g.innerHTML = rows.map(ev => {
     const ds = ev.date ? new Date(ev.date + "T00:00:00").toLocaleDateString("ru", {day:"numeric",month:"long"}) : "";
-    const poster = ev.img ? `<img src="${ev.img}" alt="" loading="lazy">` : `<div class="afisha-poster-ph"><div class="ev-icon">${ev.icon}</div><div class="ev-name">${ev.title}</div></div>`;
+    const poster = ev.img ? `<img src="${ev.img}" alt="" loading="lazy" onclick="openAfishaLightbox('${ev.img}',event)">` : `<div class="afisha-poster-ph"><div class="ev-icon">${ev.icon}</div><div class="ev-name">${ev.title}</div></div>`;
     const delBtn = CU === "admin" ? `<button class="afisha-del" onclick="editAfisha('${ev.id}')">✏ Изменить</button> <button class="afisha-del" onclick="delAfisha('${ev.id}')">✕ Удалить</button>` : "";
     const typeLabels = {"🎤":"КОНЦЕРТ","🏆":"КОНКУРС","🎵":"ВЫСТУПЛЕНИЕ","💿":"ЗАПИСЬ","🎶":"МАСТЕР-КЛАСС"};
     const typeLabel = typeLabels[ev.icon] || "СОБЫТИЕ";
