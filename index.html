@@ -1006,7 +1006,7 @@ async function openSt(id) {
   if (!_entityCache["st_"+id]) _entityCache["st_"+id] = await dbGet("students","id=eq."+id);
   const rows = _entityCache["st_"+id]; load(false);
   if (!rows || !rows.length) { toast("Ученик не найден"); return; }
-  const s = rows[0]; curSt = id; const isA = CU === "admin";
+  const s = rows[0]; curSt = id; const isA = CU === "admin"; const canEdit = isA || (CU && CU.type === "student" && CU.id === id);
   document.getElementById("st-name").textContent = s.name;
   document.getElementById("st-role").textContent = s.role || "Эстрадный вокал";
   const init = s.name.split(" ").map(n => n[0]).join("").slice(0,2);
@@ -1014,14 +1014,14 @@ async function openSt(id) {
   if (s.photo) { document.getElementById("st-img").src = s.photo; document.getElementById("st-img").style.display = "block"; document.getElementById("st-init").style.display = "none"; }
   else { document.getElementById("st-img").style.display = "none"; document.getElementById("st-init").style.display = "block"; }
   const th = document.getElementById("st-theory"); th.innerHTML = s.theory || "<p>Теория появится здесь...</p>";
-  if (isA) { th.contentEditable = "true"; th.style.pointerEvents = "auto"; document.getElementById("st-theory-tb").style.display = "flex"; }
+  if (canEdit) { th.contentEditable = "true"; th.style.pointerEvents = "auto"; document.getElementById("st-theory-tb").style.display = "flex"; }
   else { th.contentEditable = "false"; th.style.pointerEvents = "none"; document.getElementById("st-theory-tb").style.display = "none"; }
   document.getElementById("st-studio-up").style.display = isA ? "block" : "none";
   renderMediaList("st-media-list", Array.isArray(s.media) ? s.media : [], "student");
   renderStudio("st-studio-list", Array.isArray(s.studio) ? s.studio : [], "st-stu-empty", "stu_student");
   renderSongs("st-songs", Array.isArray(s.songs) ? s.songs : [], "student");
   document.getElementById("st-song-add").style.display = isA ? "block" : "none";
-  document.getElementById("st-raspevki-up").style.display = "block";
+  document.getElementById("st-raspevki-up").style.display = isA ? "block" : "none";
   document.getElementById("st-rasp-empty").style.display = "none";
   renderMediaList("st-raspevki-list", Array.isArray(s.raspevki) ? s.raspevki : [], "raspevki_student");
   renderVideoLinks("st-videolinks-list", Array.isArray(s.videolinks)?s.videolinks:[], "student", isA);
@@ -1898,17 +1898,17 @@ async function openStFast(id) {
   sp("page-student");
   const rows = await dbGetCached("students", "id=eq." + id);
   if (!rows || !rows.length) return;
-  const s = rows[0]; const isA = CU === "admin";
+  const s = rows[0]; const isA = CU === "admin"; const canEdit = isA || (CU && CU.type === "student" && CU.id === curSt);
   document.getElementById("st-name").textContent = s.name;
   document.getElementById("st-role").textContent = s.role || "Эстрадный вокал";
   if (s.photo) { document.getElementById("st-img").src=s.photo; document.getElementById("st-img").style.display="block"; document.getElementById("st-init").style.display="none"; }
   const th = document.getElementById("st-theory");
   th.innerHTML = s.theory || "<p>Теория появится здесь...</p>";
-  if (isA) { th.contentEditable="true"; th.style.pointerEvents="auto"; document.getElementById("st-theory-tb").style.display="flex"; }
+  if (canEdit) { th.contentEditable="true"; th.style.pointerEvents="auto"; document.getElementById("st-theory-tb").style.display="flex"; }
   else { th.contentEditable="false"; th.style.pointerEvents="none"; document.getElementById("st-theory-tb").style.display="none"; }
   document.getElementById("st-studio-up").style.display = isA ? "block" : "none";
   document.getElementById("st-song-add").style.display = isA ? "block" : "none";
-  document.getElementById("st-raspevki-up").style.display = "block";
+  document.getElementById("st-raspevki-up").style.display = isA ? "block" : "none";
   renderMediaList("st-media-list", Array.isArray(s.media)?s.media:[], "student");
   renderStudio("st-studio-list", Array.isArray(s.studio)?s.studio:[], "st-stu-empty", "stu_student");
   renderSongs("st-songs", Array.isArray(s.songs)?s.songs:[], "student");
