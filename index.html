@@ -357,6 +357,25 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
 .collapsible-body{display:none;padding:0 1.4rem 1.2rem;}
 .collapsible-body.open{display:block;}
 </style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#3D3B8E">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+.vivace-install-button{position:fixed;right:max(1rem,env(safe-area-inset-right));bottom:calc(1rem + env(safe-area-inset-bottom));display:inline-flex;align-items:center;gap:.45rem;z-index:140;padding:.7rem 1rem;border-radius:20px;text-transform:none;letter-spacing:0;font-size:.88rem;min-height:44px;background:#4b46a9;box-shadow:0 6px 25px rgba(0,0,0,.4)}
+.vivace-install-button[hidden]{display:none}
+.vivace-install-button:disabled{opacity:.7;cursor:progress}
+.vivace-install-help{position:fixed;width:min(calc(100% - 1.4rem),31rem);max-height:calc(100% - 1.4rem);overflow:auto;inset:0;margin:auto;padding:1.55rem 1.3rem 1.2rem;border:1px solid #625bb0;border-radius:18px;background:#1a182c;color:#f5f2ff;z-index:450}
+.vivace-install-help::backdrop{background:rgba(8,7,14,.78)}
+.vivace-install-help h2{margin:0 2rem .55rem 0;font:600 1.55rem/1.2 var(--font-head,system-ui)}
+.vivace-install-help p{margin:0 0 .85rem;color:#ddd9ee;line-height:1.5}
+.vivace-install-help details{margin:.5rem 0;padding:.6rem .8rem;border:1px solid #484168;border-radius:9px}
+.vivace-install-help details p{margin:.4rem 0 0}
+.vivace-install-help summary{color:#f3eeff;cursor:pointer;font-weight:600}
+.vivace-install-help .vivace-install-note{font-size:.84rem;margin:.9rem 0 0}
+.vivace-install-close{position:absolute;right:.7rem;top:.55rem;width:38px;height:38px;color:#f5f2ff;border:0;background:transparent;font-size:1.45rem;cursor:pointer}
+.vivace-install-help button:focus-visible,.vivace-install-button:focus-visible,.vivace-install-help summary:focus-visible{outline:2px solid #bcb3ff;outline-offset:3px}
+@media (display-mode: standalone){.vivace-install-button{display:none}}
+</style>
 </head>
 <body>
 <div class="loading-ov" id="loading-ov" style="display:none"><div class="spinner"></div><p>Загрузка...</p></div>
@@ -916,6 +935,21 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
   <div class="upload-mini-bar"><div class="upload-mini-fill" id="mini-fill"></div></div>
   <div class="upload-mini-warn" id="mini-warn" style="display:none">⚠ Большой файл — займёт несколько минут</div>
 </div>
+<button type="button" class="btn btn-primary vivace-install-button" id="vivace-install-button" aria-haspopup="dialog">
+  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+  Установить приложение
+</button>
+<dialog id="vivace-install-help" class="vivace-install-help" aria-labelledby="vivace-install-heading">
+  <button type="button" class="vivace-install-close" id="vivace-install-close" aria-label="Закрыть">×</button>
+  <h2 id="vivace-install-heading">Установить Виваче</h2>
+  <p>Открой сайт как отдельное приложение, без адресной строки браузера.</p>
+  <details data-platform="ios"><summary>iPhone и iPad</summary><p>Открой сайт в Safari. Нажми «Поделиться» → «На экран “Домой”». Если есть переключатель «Открыть как веб-приложение», включи его и нажми «Добавить».</p></details>
+  <details data-platform="android"><summary>Android</summary><p>Открой сайт в Chrome. В меню ⋮ выбери «Добавить на главный экран» → «Установить». В некоторых версиях пункт сразу называется «Установить приложение».</p></details>
+  <details data-platform="desktop"><summary>Компьютер: Chrome и Edge</summary><p>В Chrome открой меню ⋮ → «Сохранить и поделиться» → «Установить страницу как приложение». В Edge: … → «Приложения» → «Установить этот сайт как приложение». Также проверь значок установки в адресной строке.</p></details>
+  <details data-platform="mac"><summary>Mac: Safari</summary><p>В Safari выбери «Файл» → «Добавить в Dock». Затем нажми «Добавить».</p></details>
+  <p class="vivace-install-note">Если сайт открыт внутри мессенджера, сначала открой его в обычном браузере. Если приложение уже установлено, запускай его с экрана «Домой» или из меню приложений.</p>
+</dialog>
+
 <div class="toast" id="toast"></div>
 <script>
 
@@ -2438,20 +2472,73 @@ function openHashtags() {
 }
 
 
-// PWA Service Worker - disabled
-
-
-// PWA install button
-let _pwaPrompt = null;
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); _pwaPrompt = e;
-  const btn = document.createElement('button');
-  btn.id = 'pwa-btn';
-  btn.innerHTML = '📲 Установить приложение';
-  btn.style.cssText = 'position:fixed;bottom:5rem;right:1rem;background:#3D3B8E;color:#fff;border:none;border-radius:20px;padding:.6rem 1.2rem;font-size:.82rem;font-family:Inter,sans-serif;cursor:pointer;z-index:200;box-shadow:0 2px 10px rgba(61,59,142,.5);';
-  btn.onclick = async () => { _pwaPrompt.prompt(); const r=await _pwaPrompt.userChoice; _pwaPrompt=null; btn.remove(); if(r.outcome==='accepted') toast('Приложение установлено! 🎉'); };
-  document.body.appendChild(btn);
+let vivaceInstallPrompt = null;
+let vivaceInstallCompleted = false;
+let vivaceInstallBusy = false;
+const vivaceStandalone = window.matchMedia("(display-mode: standalone)");
+const vivaceInstallButton = document.getElementById("vivace-install-button");
+const vivaceInstallHelp = document.getElementById("vivace-install-help");
+function vivaceIsInstalledWindow() {
+  return vivaceStandalone.matches || navigator.standalone === true;
+}
+function refreshVivaceInstallButton() {
+  vivaceInstallButton.hidden = vivaceIsInstalledWindow() || vivaceInstallCompleted;
+}
+function vivaceInstallPlatform() {
+  const agent = navigator.userAgent || "", platform = navigator.userAgentData?.platform || navigator.platform || "";
+  if (/iPad|iPhone|iPod/i.test(agent) || (/Mac/i.test(platform) && (navigator.maxTouchPoints || 0) > 1)) return "ios";
+  if (/Android/i.test(agent + " " + platform)) return "android";
+  if (/Mac/i.test(platform) && /Safari/i.test(agent) && !/Chrom(?:e|ium)|CriOS|Edg|OPR|Firefox|FxiOS/i.test(agent)) return "mac";
+  return "desktop";
+}
+function openVivaceInstallHelp() {
+  const platform = vivaceInstallPlatform();
+  vivaceInstallHelp.querySelectorAll("details").forEach(card => { card.open = card.dataset.platform === platform; });
+  if (typeof vivaceInstallHelp.showModal === "function") {
+    if (!vivaceInstallHelp.open) vivaceInstallHelp.showModal();
+  } else {
+    vivaceInstallHelp.setAttribute("open", "");
+    vivaceInstallHelp.querySelector("button")?.focus();
+  }
+}
+function closeVivaceInstallHelp() {
+  if (!vivaceInstallHelp.open) return;
+  if (typeof vivaceInstallHelp.close === "function") vivaceInstallHelp.close();
+  else { vivaceInstallHelp.removeAttribute("open"); vivaceInstallButton.focus(); }
+}
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  vivaceInstallPrompt = event;
+  refreshVivaceInstallButton();
 });
+window.addEventListener("appinstalled", () => {
+  vivaceInstallPrompt = null;
+  vivaceInstallCompleted = true;
+  closeVivaceInstallHelp();
+  refreshVivaceInstallButton();
+});
+if (typeof vivaceStandalone.addEventListener === "function") vivaceStandalone.addEventListener("change", refreshVivaceInstallButton);
+else if (typeof vivaceStandalone.addListener === "function") vivaceStandalone.addListener(refreshVivaceInstallButton);
+vivaceInstallButton.addEventListener("click", async () => {
+  if (vivaceInstallBusy || vivaceIsInstalledWindow()) return;
+  const prompt = vivaceInstallPrompt;
+  if (!prompt) { openVivaceInstallHelp(); return; }
+  vivaceInstallPrompt = null;
+  vivaceInstallBusy = true;
+  vivaceInstallButton.disabled = true;
+  try {
+    await prompt.prompt();
+    await prompt.userChoice;
+  } catch {
+    openVivaceInstallHelp();
+  } finally {
+    vivaceInstallBusy = false;
+    vivaceInstallButton.disabled = false;
+    refreshVivaceInstallButton();
+  }
+});
+document.getElementById("vivace-install-close").addEventListener("click", closeVivaceInstallHelp);
+refreshVivaceInstallButton();
 
 init();
 
