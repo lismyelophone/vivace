@@ -943,10 +943,10 @@ function goCabinet() {
   else if (CU.type === "student") openSt(CU.id);
   else if (CU.type === "ensemble") openEn(CU.id);
 }
-async function goHome() {
-  sp("page-home"); await renderAfisha();
+function goHome() {
+  sp("page-home");
   document.getElementById("afisha-admin-zone").style.display = CU === "admin" ? "block" : "none";
-  if (CU === "admin") renderAdm();
+  loadHomeData();
 }
 function backInner() { if (CU === "admin") { sp("page-admin"); renderAdm(); } else goHome(); }
 function backSong() { if (prevSngPage === "student") sp("page-student"); else if (prevSngPage === "ensemble") sp("page-ensemble"); else goHome(); }
@@ -983,21 +983,36 @@ async function renderAfisha(forceReload) {
   }).join("");
 }
 
-async function renderAdm() {
-  const [ss, es, evs] = await Promise.all([
-    dbGetCached("students","order=created_at.asc"),
-    dbGetCached("ensembles","order=created_at.asc"),
-    dbGetCached("events","order=date.asc")
-  ]);
-  document.getElementById("adm-students").innerHTML = (ss && ss.length)
+let adminListRun = 0;
+async function renderAdminList(run, elementId, table, query, render) {
+  const panel = document.getElementById(elementId);
+  panel.innerHTML = '<p style="color:var(--text-dim);font-size:.82rem" role="status">Загрузка…</p>';
+  try {
+    const rows = await dbGet(table, query);
+    if (run !== adminListRun || CU !== "admin") return;
+    if (!Array.isArray(rows)) throw new Error("Cannot load " + table);
+    panel.innerHTML = render(rows);
+  } catch (error) {
+    if (run !== adminListRun || CU !== "admin") return;
+    console.error(error);
+    panel.innerHTML = '<p style="color:var(--text-dim);font-size:.82rem" role="status">Не удалось загрузить. <button class="al-del" type="button" onclick="renderAdm()">Повторить</button></p>';
+  }
+}
+
+function renderAdm() {
+  if (CU !== "admin") return Promise.resolve();
+  const run = ++adminListRun;
+  return Promise.all([
+    renderAdminList(run, "adm-students", "students", "select=id,name,login&order=created_at.asc", ss => (ss && ss.length)
     ? ss.map(s => `<div class="al-item"><span class="al-link" onclick="openSt('${s.id}')">${s.name}</span><div style="display:flex;gap:.6rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${s.login}</span><button class="al-del" onclick="editSt('${s.id}')" title="Редактировать" style="color:var(--indigo-light)">✏</button><button class="al-del" onclick="delSt('${s.id}')">✕</button></div></div>`).join("")
-    : '<p style="color:var(--text-dim);font-size:.82rem">Нет учеников</p>';
-  document.getElementById("adm-ensembles").innerHTML = (es && es.length)
+    : '<p style="color:var(--text-dim);font-size:.82rem">Нет учеников</p>'),
+    renderAdminList(run, "adm-ensembles", "ensembles", "select=id,name,login&order=created_at.asc", es => (es && es.length)
     ? es.map(e => `<div class="al-item"><span class="al-link" onclick="openEn('${e.id}')">${e.name}</span><div style="display:flex;gap:.6rem;align-items:center"><span style="font-size:.7rem;color:var(--text-dim)">${e.login}</span><button class="al-del" onclick="editEn('${e.id}')" title="Редактировать" style="color:var(--indigo-light)">✏</button><button class="al-del" onclick="delEn('${e.id}')">✕</button></div></div>`).join("")
-    : '<p style="color:var(--text-dim);font-size:.82rem">Нет ансамблей</p>';
-  document.getElementById("adm-afisha").innerHTML = (evs && evs.length)
+    : '<p style="color:var(--text-dim);font-size:.82rem">Нет ансамблей</p>'),
+    renderAdminList(run, "adm-afisha", "events", "select=id,icon,title,date&order=date.asc", evs => (evs && evs.length)
     ? evs.map(a => `<div class="al-item"><span style="color:var(--text-muted)">${a.icon} ${a.title} — ${a.date}</span><button class="al-del" onclick="delAfisha('${a.id}')">✕</button></div>`).join("")
-    : '<p style="color:var(--text-dim);font-size:.82rem">Нет мероприятий</p>';
+    : '<p style="color:var(--text-dim);font-size:.82rem">Нет мероприятий</p>'),
+  ]);
 }
 
 async function openSt(id) {
@@ -1579,8 +1594,9 @@ async function doLogin() {
   errEl.style.display = "none"; btn.textContent = "Проверяем..."; btn.disabled = true;
   if (u === ADM_L && p === ADM_P) {
     CU = "admin"; localStorage.setItem("vcu", JSON.stringify(CU)); updateNav(); closeM("modal-login");
-    await renderAfisha(); document.getElementById("afisha-admin-zone").style.display = "block";
-    await renderAdm(); sp("page-admin"); btn.textContent = "Войти"; btn.disabled = false; return;
+    document.getElementById("afisha-admin-zone").style.display = "block";
+    sp("page-admin"); btn.textContent = "Войти"; btn.disabled = false;
+    renderAdm(); return;
   }
   const sr = await dbGetCached("students", "login=eq." + encodeURIComponent(u) + "&pass=eq." + encodeURIComponent(p));
   if (sr && sr.length) { CU = {type:"student",id:sr[0].id,name:sr[0].name}; localStorage.setItem("vcu",JSON.stringify(CU)); updateNav(); closeM("modal-login"); btn.textContent="Войти"; btn.disabled=false; await openSt(sr[0].id); return; }
@@ -1867,25 +1883,24 @@ async function init() {
     document.getElementById("afisha-admin-zone").style.display = "block";
   }
 
-  // Prefetch ALL data in parallel in background - non-blocking
-  renderAfisha();
-  // Prefetch students and ensembles into cache so admin opens instantly
-  if (CU === "admin") {
-    Promise.all([
-      dbGetCached("students","order=created_at.asc"),
-      dbGetCached("ensembles","order=created_at.asc"),
-      dbGetCached("events","order=date.asc")
-    ]);
-  }
+  // Do not download hidden home-page data when restoring a cabinet.
+  if (!CU) loadHomeData();
+}
 
-  // Load about photo in background
-  dbGetCached("settings","key=eq.about_photo").then(ap => { const url = ap && ap.length ? ap[0].value : null; if(true) {
-    if (url) {
-      const w = document.getElementById("about-photo-wrap");
-      if (w && url) {
-        w.innerHTML = `<img src="${url}" alt="Педагог" style="width:100%;height:100%;object-fit:cover;border-radius:var(--radius-lg)"><input type="file" id="about-photo-inp" accept="image/*" style="display:none" onchange="handleAboutPhoto(event)">`;
-      }
-    }}
+let aboutPhotoRequest = null;
+function loadHomeData() {
+  renderAfisha().catch(error => console.error(error));
+  if (aboutPhotoRequest) return;
+  aboutPhotoRequest = dbGet("settings", "select=value&key=eq.about_photo").then(rows => {
+    if (!Array.isArray(rows)) throw new Error("Cannot load teacher photo");
+    const url = rows[0]?.value;
+    const wrap = document.getElementById("about-photo-wrap");
+    if (wrap && url) {
+      wrap.innerHTML = `<img src="${url}" alt="Педагог" style="width:100%;height:100%;object-fit:cover;border-radius:var(--radius-lg)"><input type="file" id="about-photo-inp" accept="image/*" style="display:none" onchange="handleAboutPhoto(event)">`;
+    }
+  }).catch(error => {
+    aboutPhotoRequest = null;
+    console.error(error);
   });
 }
 
