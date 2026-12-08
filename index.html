@@ -157,7 +157,8 @@ footer span{color:var(--indigo-light);}
 .tab-btn{padding:.32rem .85rem;border-radius:20px;font-size:0.76rem;font-weight:500;cursor:pointer;background:transparent;border:1px solid var(--border);color:var(--text-muted);font-family:var(--font-body);transition:all .15s;}
 .tab-btn.act{background:var(--indigo);border-color:var(--indigo);color:#fff;}
 .tab-p{display:none;}.tab-p.act{display:block;}
-.lyrics-box{font-size:0.88rem;color:var(--text-muted);line-height:2.1;white-space:pre-wrap;min-height:80px;}
+.lyrics-box{font-size:0.88rem;color:#d0d0da;line-height:2.1;white-space:pre-wrap;min-height:80px;overflow-wrap:anywhere;}
+.lyrics-box[contenteditable="false"]:empty::before{content:attr(data-placeholder);color:var(--text-dim);}
 .lyrics-box[contenteditable="true"]{outline:none;border:1px dashed var(--border);border-radius:var(--radius);padding:.55rem;}
 .form-g{margin-bottom:.9rem;}
 .form-label{font-size:0.73rem;color:var(--text-muted);letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:.28rem;}
@@ -375,6 +376,15 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
 .vivace-install-close{position:absolute;right:.7rem;top:.55rem;width:38px;height:38px;color:#f5f2ff;border:0;background:transparent;font-size:1.45rem;cursor:pointer}
 .vivace-install-help button:focus-visible,.vivace-install-button:focus-visible,.vivace-install-help summary:focus-visible{outline:2px solid #bcb3ff;outline-offset:3px}
 @media (display-mode: standalone){.vivace-install-button{display:none}}
+</style>
+<style>
+.warmup-grip{flex:none;display:inline-grid;place-items:center;min-width:36px;min-height:36px;border:1px solid currentColor;border-radius:8px;color:var(--indigo-light);background:transparent;font:1.35rem/1 system-ui;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
+.warmup-grip:active{cursor:grabbing}
+.warmup-grip:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.warmup-dragging{opacity:.55}
+.media-item.warmup-before{box-shadow:0 -4px 0 var(--indigo-light)}
+.media-item.warmup-after{box-shadow:0 4px 0 var(--indigo-light)}
+@media(pointer:coarse){.warmup-grip{min-width:44px;min-height:44px}}
 </style>
 </head>
 <body>
@@ -767,7 +777,7 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
     <div class="tab-p act" id="tab-lyrics">
       <div class="block">
         <div class="block-title" style="justify-content:space-between"><span>📝 Текст</span><button id="ly-edit-btn" class="btn-ghost" onclick="toggleLyrics()" style="display:none">✏️ Редактировать</button></div>
-        <div id="song-lyrics" class="lyrics-box" contenteditable="false" style="pointer-events:none"><span style="color:var(--text-dim)">Текст не добавлен</span></div>
+        <div id="song-lyrics" class="lyrics-box" contenteditable="false" style="pointer-events:none" data-placeholder="Текст не добавлен"></div>
         <div class="save-ind" id="lyrics-saved">✓ Сохранено</div>
       </div>
     </div>
@@ -1206,6 +1216,133 @@ async function openEn(id) {
 }
 
 // The existing ensemble text field is versioned here, preserving any prior theory text.
+function reorderWarmupRows(rows, fromId, toId, after) {
+  const idx = rows.findIndex(row => row?.id === fromId);
+  if (fromId === toId || idx < 0 || !rows.some(row => row?.id === toId)) return rows;
+  const next = [...rows];
+  const [moved] = next.splice(idx, 1);
+  next.splice(next.findIndex(row => row?.id === toId) + Number(after), 0, moved);
+  return next.every((row, i) => row === rows[i]) ? rows : next;
+}
+function attachWarmupReorder(panel, items, save) {
+  if (CU !== "admin" || items.length < 2) return;
+  const cards = items.map(({card}) => card);
+  const handles = new Map();
+  let active, saving = false;
+  function clearMarks() { cards.forEach(card => card.classList.remove("warmup-before", "warmup-after")); }
+  function focus(card) {
+    if (card?.isConnected) handles.get(card)?.focus({preventScroll:true});
+  }
+  async function commit(source, target, after, viaKeyboard = false) {
+    if (saving || CU !== "admin" || !target || source === target || !source.isConnected) return;
+    if (after ? target.nextElementSibling === source : source.nextElementSibling === target) return;
+    saving = true;
+    panel.setAttribute("aria-busy", "true");
+    const id = Number(source.dataset.warmupIndex);
+    try {
+      const updated = await save(items[id].id, items[Number(target.dataset.warmupIndex)].id, after);
+      if (updated && viaKeyboard) {
+        Array.from(panel.querySelectorAll(".warmup-grip")).find(button => button.dataset.warmupId === items[id].id)?.focus({preventScroll:true});
+      } else if (viaKeyboard) focus(source);
+    } finally { saving = false; panel.removeAttribute("aria-busy"); }
+  }
+  function locate() {
+    clearMarks();
+    if (!active?.moved) return;
+    const {source, y, x} = active;
+    const box = panel.getBoundingClientRect();
+    const available = cards.filter(card => card !== source);
+    if (!source.isConnected || x < box.left - 25 || x > box.right + 25 || y < box.top - 28 || y > box.bottom + 28) {
+      active.target = null; return;
+    }
+    const target = available.find(card => {
+      const r = card.getBoundingClientRect(); return y < r.top + r.height / 2;
+    });
+    active.target = target || available[available.length - 1];
+    active.after = !target;
+    active.target?.classList.add(active.after ? "warmup-after" : "warmup-before");
+  }
+  function autoScroll() {
+    if (!active) return;
+    if (active.moved && active.target) {
+      const y = active.y, h = window.innerHeight;
+      const speed = y < 72 ? -Math.ceil((72 - y) / 5) : y > h - 72 ? Math.ceil((y - (h - 72)) / 5) : 0;
+      if (speed) { window.scrollBy(0, speed); locate(); }
+    }
+    active.frame = requestAnimationFrame(autoScroll);
+  }
+  function finish(event, apply) {
+    if (!active || active.pointer !== event.pointerId) return;
+    const {source, target, moved, after, frame} = active;
+    active = null;
+    cancelAnimationFrame(frame);
+    source.classList.remove("warmup-dragging"); clearMarks();
+    if (apply && moved) void commit(source, target, after);
+  }
+  items.forEach(({card, id, name}, i) => {
+    card.dataset.warmupIndex = i;
+    const grip = document.createElement("button");
+    grip.type = "button"; grip.className = "warmup-grip"; grip.textContent = "⠿"; grip.dataset.warmupId = id;
+    grip.title = "Перетащите. С клавиатуры: ↑ или ↓";
+    grip.setAttribute("aria-label", "Переместить распевку: " + name);
+    grip.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || active || saving || CU !== "admin") return;
+      grip.setPointerCapture(event.pointerId);
+      active = {pointer:event.pointerId, source:card, x:event.clientX, y:event.clientY, startY:event.clientY, moved:false};
+      autoScroll();
+    });
+    grip.addEventListener("pointermove", event => {
+      if (!active || active.pointer !== event.pointerId) return;
+      active.x = event.clientX; active.y = event.clientY;
+      if (!active.moved && Math.abs(active.y - active.startY) >= 5) {
+        active.moved = true; card.classList.add("warmup-dragging");
+      }
+      locate();
+    });
+    grip.addEventListener("pointerup", event => finish(event, true));
+    grip.addEventListener("pointercancel", event => finish(event, false));
+    grip.addEventListener("lostpointercapture", event => finish(event, false));
+    grip.addEventListener("keydown", event => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const down = event.key === "ArrowDown";
+      const index = cards.indexOf(card);
+      void commit(card, cards[index + (down ? 1 : -1)], down, true);
+    });
+    handles.set(card, grip);
+    card.querySelector(".media-hdr").prepend(grip);
+  });
+}
+const studentWarmupWrites = new Map();
+async function changeStudentWarmups(id, edit, success, refresh = true) {
+  if (!id || (CU !== "admin" && !(CU?.type === "student" && CU.id === id && !refresh))) return false;
+  const previous = studentWarmupWrites.get(id) || Promise.resolve();
+  const task = previous.then(async () => {
+    const filter = "id=eq." + encodeURIComponent(id);
+    try {
+      const rows = await boundedQuery("students", "GET", null, "select=id,raspevki&" + filter);
+      if (!Array.isArray(rows) || rows[0]?.id !== id) throw new Error("Cannot read student warmups");
+      const old = Array.isArray(rows[0].raspevki) ? rows[0].raspevki : [];
+      const next = edit(old);
+      if (next === old) return false;
+      const saved = await boundedQuery("students", "PATCH", {raspevki:next}, filter, 18000);
+      if (saved !== true && !Array.isArray(saved)) throw new Error("Cannot write student warmups");
+      const verified = await boundedQuery("students", "GET", null, "select=id,raspevki&" + filter);
+      if (!Array.isArray(verified) || verified[0]?.id !== id ||
+          JSON.stringify(verified[0].raspevki?.map(row=>row?.id)) !== JSON.stringify(next.map(row=>row?.id))) throw new Error("Cannot verify warmups");
+      delete _entityCache["st_" + id]; cacheInvalidate("students");
+      if (refresh && CU === "admin" && curSt === id) renderMediaList("st-raspevki-list", verified[0].raspevki, "raspevki_student");
+      if (success) toast(success);
+      return true;
+    } catch (error) {
+      console.error(error); toast("Не удалось подтвердить сохранение распевки."); return false;
+    }
+  });
+  studentWarmupWrites.set(id, task);
+  try { return await task; }
+  finally { if (studentWarmupWrites.get(id) === task) studentWarmupWrites.delete(id); }
+}
+
 const EN_WARMUPS_TAG = "vivace-ensemble-warmups-v1";
 const enWarmupWrites = new Set();
 function decodeEnWarmups(theory) {
@@ -1230,6 +1367,7 @@ function renderEnWarmups(ensemble, isAdmin) {
   document.getElementById("en-raspevki-up").style.display = isAdmin ? "block" : "none";
   const list = decodeEnWarmups(ensemble.theory).raspevki;
   panel.replaceChildren();
+  const sortable = [];
   for (const item of list) {
     const url = warmupAudioUrl(item?.url);
     if (!url || !item.id) continue;
@@ -1264,7 +1402,10 @@ function renderEnWarmups(ensemble, isAdmin) {
       const note = document.createElement("p"); note.textContent = item.note; card.append(note);
     }
     panel.append(card);
+    sortable.push({card, id:item.id, name:item.name || "Распевка"});
   }
+  if (isAdmin) attachWarmupReorder(panel, sortable, (from, to, after) =>
+    changeEnWarmups(ensemble.id, rows => reorderWarmupRows(rows, from, to, after), "Порядок распевок сохранён"));
   if (!panel.childElementCount) {
     const empty = document.createElement("div"); empty.className = "empty-s"; empty.textContent = "Распевки появятся здесь";
     panel.append(empty);
@@ -1279,6 +1420,7 @@ async function changeEnWarmups(id, edit, success, refresh = true) {
     if (!Array.isArray(rows) || rows[0]?.id !== id) throw new Error("Cannot read ensemble");
     const previous = decodeEnWarmups(rows[0].theory);
     const raspevki = edit(previous.raspevki);
+    if (raspevki === previous.raspevki) return false;
     const theory = JSON.stringify({type: EN_WARMUPS_TAG, legacy: previous.legacy, raspevki});
     const saved = await boundedQuery("ensembles", "PATCH", {theory}, filter, 18000);
     if (saved !== true && !Array.isArray(saved)) throw new Error("Cannot write warmups");
@@ -1526,7 +1668,7 @@ async function openSong(songId, ctx) {
   if (isA) { ab.style.display = "flex"; ab.innerHTML = `<button class="btn-ghost" onclick="delSong('${songId}','${ctx}')">🗑 Удалить</button>`; }
   else ab.style.display = "none";
   const ly = document.getElementById("song-lyrics");
-  ly.innerHTML = song.lyrics || '<span style="color:var(--text-dim)">Текст не добавлен</span>';
+  ly.innerHTML = cleanSongLyrics(song.lyrics);
   ly.contentEditable = "false"; ly.style.pointerEvents = "none";
   document.getElementById("ly-edit-btn").style.display = isA ? "inline-block" : "none";
   const origFiles = song.originals || (song.original ? [song.original] : []);
@@ -1637,13 +1779,54 @@ async function saveNotesText() {
   songs[si].notesText = document.getElementById("notes-text-disp").innerHTML;
   load(true); await dbPatch(table, "id=eq." + fid, {songs}); load(false); toast("Заметки сохранены");
 }
+// Rebuild saved lyrics without imported styling while retaining lines and basic emphasis.
+function cleanSongLyrics(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html || "";
+  const result = document.createElement("div");
+  const kept = new Set(["B","BR","BLOCKQUOTE","DIV","EM","I","LI","OL","P","S","STRIKE","STRONG","U","UL"]);
+  const dropped = new Set(["SCRIPT","STYLE","TEMPLATE","NOSCRIPT","IFRAME","OBJECT","EMBED","SVG","MATH","VIDEO","AUDIO","BUTTON","INPUT","SELECT","TEXTAREA"]);
+  function append(src, dest) {
+    for (const child of src.childNodes) {
+      if (child.nodeType === 3) { dest.append(document.createTextNode(child.data)); continue; }
+      if (child.nodeType !== 1 || child.namespaceURI !== "http://www.w3.org/1999/xhtml" || dropped.has(child.tagName)) continue;
+      const tag = kept.has(child.tagName) ? child.localName : /^(H[1-6]|PRE|SECTION|ARTICLE|HEADER|FOOTER|TR)$/.test(child.tagName) ? "div" : "";
+      if (!tag) { append(child, dest); continue; }
+      const node = document.createElement(tag);
+      append(child, node);
+      dest.append(node);
+    }
+  }
+  append(template.content, result);
+  return result.textContent.trim() ? result.innerHTML : "";
+}
+document.getElementById("song-lyrics").addEventListener("paste", event => {
+  const editor = event.currentTarget;
+  if (!editor.isContentEditable) return;
+  event.preventDefault();
+  const raw = event.clipboardData?.getData("text/plain");
+  if (!raw) return;
+  const text = raw.replace(/\r\n?/g, "\n");
+  // Native insertion keeps the caret in place and supports Undo.
+  const fragment = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  if (document.execCommand("insertHTML", false, fragment)) return;
+  const sel = getSelection();
+  if (!sel?.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  if (!editor.contains(range.commonAncestorContainer)) return;
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node); range.collapse(true);
+  sel.removeAllRanges(); sel.addRange(range);
+});
 async function toggleLyrics() {
   const el = document.getElementById("song-lyrics");
   if (el.contentEditable === "true") {
     const res = await getSE(); if (!res) return;
     const {ent, table, fid} = res; const songs = Array.isArray(ent.songs) ? [...ent.songs] : [];
     const si = songs.findIndex(s => s.id === curSng);
-    if (si >= 0) { songs[si].lyrics = el.innerHTML; load(true); await dbPatch(table, "id=eq." + fid, {songs}); load(false); }
+    if (si >= 0) { songs[si].lyrics = cleanSongLyrics(el.innerHTML); load(true); await dbPatch(table, "id=eq." + fid, {songs}); load(false); }
     el.contentEditable = "false"; el.style.pointerEvents = "none";
     document.getElementById("ly-edit-btn").textContent = "✏️ Редактировать"; showInd("lyrics-saved");
   } else { el.contentEditable = "true"; el.style.pointerEvents = "auto"; el.focus(); document.getElementById("ly-edit-btn").textContent = "💾 Сохранить"; }
@@ -1818,6 +2001,8 @@ async function uploadToStorage(file, progressId) {
 
 async function handleMedia(event, listId, ctx) {
   const files = event.target.files; if (!files.length) return;
+  const warmupStudent = ctx === "raspevki_student" && CU === "admin" ? curSt : null;
+  if (ctx === "raspevki_student" && !warmupStudent) return;
   const items = [];
   const progressId = ctx === "student" ? "student" : ctx === "ensemble" ? "ensemble" : ctx === "raspevki_student" ? "raspevki" : null;
   for (const f of Array.from(files)) {
@@ -1829,15 +2014,54 @@ async function handleMedia(event, listId, ctx) {
   if (ctx === "student" && curSt) { const r = await dbGetCached("students","id=eq."+curSt); if (r&&r[0]) { const media=[...items,...(Array.isArray(r[0].media)?r[0].media:[])]; delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{media}); cacheInvalidate("students"); renderMediaList(listId,media,"student"); } }
   else if (ctx === "ensemble" && curEn) { const r = await dbGetCached("ensembles","id=eq."+curEn); if (r&&r[0]) { const media=[...items,...(Array.isArray(r[0].media)?r[0].media:[])]; delete _entityCache["en_"+curEn]; await dbPatch("ensembles","id=eq."+curEn,{media}); renderMediaList(listId,media,"ensemble"); } }
   else if (ctx === "stu_student" && curSt) { const r = await dbGetCached("students","id=eq."+curSt); if (r&&r[0]) { const studio=[...items,...(Array.isArray(r[0].studio)?r[0].studio:[])]; delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{studio}); cacheInvalidate("students"); renderStudio("st-studio-list",studio,"st-stu-empty","stu_student"); } }
-  else if (ctx === "raspevki_student" && curSt) { const r = await dbGetCached("students","id=eq."+curSt); if (r&&r[0]) { const raspevki=[...items,...(Array.isArray(r[0].raspevki)?r[0].raspevki:[])]; delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{raspevki}); renderMediaList("st-raspevki-list",raspevki,"raspevki_student"); } }
+  else if (warmupStudent) {
+    await changeStudentWarmups(warmupStudent, rows => [...items,...rows], "Распевки загружены");
+    load(false); event.target.value = ""; return;
+  }
   else if (ctx === "stu_ensemble" && curEn) { const r = await dbGetCached("ensembles","id=eq."+curEn); if (r&&r[0]) { const studio=[...items,...(Array.isArray(r[0].studio)?r[0].studio:[])]; delete _entityCache["en_"+curEn]; await dbPatch("ensembles","id=eq."+curEn,{studio}); renderStudio("en-studio-list",studio,"en-stu-empty","stu_ensemble"); } }
   load(false); event.target.value = ""; toast("Загружено");
 }
 
 function renderMediaList(listId, items, ctx) {
   const el = document.getElementById(listId);
+  if (ctx === "raspevki_student") return renderStudentWarmups(el, items);
   if (!items || !items.length) { el.innerHTML = '<div class="empty-s">Файлов нет</div>'; return; }
   el.innerHTML = items.map(m => `<div class="media-item"><div class="media-hdr"><span class="media-icon">${m.type==="video"?"🎬":"🎵"}</span><span class="media-name">${m.name}</span><span class="media-date">${m.date}</span><a class="btn-dl" href="${m.url}" download="${m.name}">⬇</a><button class="media-del" onclick="delMedia('${m.id}','${ctx}')">✕</button></div>${m.type==="video"?`<video controls src="${m.url}" style="max-height:220px"></video>`:`<audio controls src="${m.url}"></audio>`}<input class="note-input" placeholder="Заметка..." value="${m.note||""}" onchange="saveNote('${m.id}','${ctx}',this.value)"></div>`).join("");
+}
+function renderStudentWarmups(panel, items) {
+  const id = curSt, isAdmin = CU === "admin";
+  panel.replaceChildren();
+  const sortable = [];
+  for (const item of items || []) {
+    const url = warmupAudioUrl(item?.url);
+    if (!url || !item.id) continue;
+    const name = item.name || "Распевка";
+    const card = document.createElement("div"); card.className = "media-item";
+    const header = document.createElement("div"); header.className = "media-hdr";
+    const icon = document.createElement("span"); icon.className = "media-icon"; icon.textContent = "🎵";
+    const title = document.createElement("span"); title.className = "media-name"; title.textContent = name;
+    const date = document.createElement("span"); date.className = "media-date"; date.textContent = item.date || "";
+    const download = document.createElement("a"); download.className = "btn-dl"; download.href = url; download.download = name;
+    download.textContent = "⬇"; download.title = "Скачать распевку";
+    header.append(icon, title, date, download);
+    if (isAdmin) {
+      const del = document.createElement("button"); del.type = "button"; del.className = "media-del";
+      del.title = "Удалить распевку"; del.textContent = "✕";
+      del.onclick = () => changeStudentWarmups(id, rows => rows.filter(row => row?.id !== item.id), "Распевка удалена");
+      header.append(del);
+    }
+    const audio = document.createElement("audio"); audio.controls = true; audio.preload = "none"; audio.src = url;
+    const note = document.createElement("input"); note.className = "note-input"; note.placeholder = "Заметка...";
+    note.setAttribute("aria-label", "Заметка к распевке"); note.value = item.note || "";
+    note.onchange = () => changeStudentWarmups(id, rows => rows.map(row => row?.id === item.id ? {...row, note:note.value} : row), null, false);
+    card.append(header, audio, note); panel.append(card);
+    sortable.push({card, id:item.id, name});
+  }
+  if (!sortable.length) {
+    const empty = document.createElement("div"); empty.className = "empty-s"; empty.textContent = "Файлов нет"; panel.append(empty);
+  }
+  if (isAdmin) attachWarmupReorder(panel, sortable, (from, to, after) =>
+    changeStudentWarmups(id, rows => reorderWarmupRows(rows, from, to, after), "Порядок распевок сохранён"));
 }
 function renderStudio(listId, items, emptyId, ctx) {
   const el = document.getElementById(listId), em = document.getElementById(emptyId);
@@ -1848,7 +2072,6 @@ function renderStudio(listId, items, emptyId, ctx) {
 async function delMedia(mid, ctx) {
   if (ctx==="student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const media=(Array.isArray(r[0].media)?r[0].media:[]).filter(m=>m.id!==mid); delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{media}); cacheInvalidate("students"); renderMediaList("st-media-list",media,"student"); } }
   else if (ctx==="ensemble"&&curEn) { const r=await dbGetCached("ensembles","id=eq."+curEn); if(r&&r[0]) { const media=(Array.isArray(r[0].media)?r[0].media:[]).filter(m=>m.id!==mid); delete _entityCache["en_"+curEn]; await dbPatch("ensembles","id=eq."+curEn,{media}); renderMediaList("en-media-list",media,"ensemble"); } }
-  else if (ctx==="raspevki_student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const raspevki=(Array.isArray(r[0].raspevki)?r[0].raspevki:[]).filter(m=>m.id!==mid); delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{raspevki}); renderMediaList("st-raspevki-list",raspevki,"raspevki_student"); } }
   load(false);
 }
 async function delStudio(mid, lid, eid, ctx) {
@@ -1858,7 +2081,6 @@ async function delStudio(mid, lid, eid, ctx) {
 async function saveNote(mid, ctx, val) {
   if (ctx==="student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const media=Array.isArray(r[0].media)?r[0].media:[]; const m=media.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("students","id=eq."+curSt,{media}); cacheInvalidate("students"); } } }
   else if (ctx==="ensemble"&&curEn) { const r=await dbGetCached("ensembles","id=eq."+curEn); if(r&&r[0]) { const media=Array.isArray(r[0].media)?r[0].media:[]; const m=media.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("ensembles","id=eq."+curEn,{media}); } } }
-  else if (ctx==="raspevki_student"&&curSt) { const r=await dbGetCached("students","id=eq."+curSt); if(r&&r[0]) { const raspevki=Array.isArray(r[0].raspevki)?r[0].raspevki:[]; const m=raspevki.find(x=>x.id===mid); if(m) { m.note=val; await dbPatch("students","id=eq."+curSt,{raspevki}); cacheInvalidate("students"); } } }
 }
 
 // ── Методики распевок (хранится в таблице settings, key='metodiki') ──
@@ -1953,14 +2175,16 @@ async function openMetPicker() {
   openM("modal-met-picker");
 }
 async function pushMetToStudent(fid, iid) {
+  const id = curSt;
+  if (!id || CU !== "admin") return;
   const lib = await loadMetLib();
   const f = lib.folders.find(x => x.id === fid); if (!f) return;
   const it = f.items.find(x => x.id === iid); if (!it) return;
-  const r = await dbGetCached("students","id=eq."+curSt); if (!r || !r[0]) return;
-  const raspevki = [{id:"m"+Date.now()+Math.random(), name:it.name, type:"audio", url:it.url, date:new Date().toLocaleDateString("ru"), note:""}, ...(Array.isArray(r[0].raspevki)?r[0].raspevki:[])];
-  load(true); delete _entityCache["st_"+curSt]; await dbPatch("students","id=eq."+curSt,{raspevki}); cacheInvalidate("students"); load(false);
-  renderMediaList("st-raspevki-list", raspevki, "raspevki_student");
-  closeM("modal-met-picker"); toast("Распевка добавлена ученику");
+  const item = {id:"m"+Date.now()+Math.random(), name:it.name, type:"audio", url:it.url, date:new Date().toLocaleDateString("ru"), note:""};
+  load(true);
+  try {
+    if (await changeStudentWarmups(id, rows => [item, ...rows], "Распевка добавлена ученику")) closeM("modal-met-picker");
+  } finally { load(false); }
 }
 
 function triggerPh(type) { if (CU !== "admin" && !(CU && CU.type === type)) return; document.getElementById((type==="student"?"st":"en")+"-ph-inp").click(); }
