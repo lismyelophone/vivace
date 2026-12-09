@@ -1030,7 +1030,89 @@ const ADM_L = "admin", ADM_P = "vivace2024";
 let CU = null, curSt = null, curEn = null, curSng = null, curSngCtx = null, prevSngPage = null;
 let pendAfImg = null, pendNewsImg = null, addSngCtx = null;
 
-function sp(id) { if (id !== "page-song") { renderSongOriginalLink(false); clearScoreReaders(); } document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); }
+const VIVACE_VIEW_KEY = "vivace-last-view-v1";
+const VIVACE_SONG_TABS = ["lyrics", "original", "minus", "notes"];
+let vivaceViewNavigation = 0;
+function vivaceViewId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+function vivaceViewUser() {
+  if (CU === "admin") return "admin";
+  if ((CU?.type === "student" || CU?.type === "ensemble") && vivaceViewId(CU.id)) return CU.type + ":" + CU.id;
+  return "";
+}
+function vivaceCanOpenView(ctx, id) {
+  return (ctx === "student" || ctx === "ensemble") && vivaceViewId(id) &&
+    (CU === "admin" || (CU?.type === ctx && CU.id === id));
+}
+function rememberVivaceView() {
+  try {
+    const user = vivaceViewUser();
+    if (!user) { window.sessionStorage.removeItem(VIVACE_VIEW_KEY); return; }
+    const page = document.querySelector(".page.active"), id = page?.id;
+    let route;
+    if (id === "page-home" || (CU === "admin" && ["page-admin","page-metodiki","page-hashtags"].includes(id))) route={page:id};
+    else if (id === "page-student" || id === "page-ensemble") {
+      const ctx = id.slice(5), owner = ctx === "student" ? curSt : curEn;
+      if (!vivaceCanOpenView(ctx,owner)) return;
+      const sections = Array.from(page.querySelectorAll(".collapsible-header")).flatMap((node,i)=>node.classList.contains("open")?[i]:[]);
+      route={page:id,ctx,owner,sections};
+    } else if (id === "page-song") {
+      const ctx=curSngCtx, owner=ctx==="student" ? curSt : curEn;
+      if (!vivaceCanOpenView(ctx,owner) || !vivaceViewId(curSng)) return;
+      const activeTab = page.querySelector(".tab-p.act")?.id?.slice(4);
+      route={page:id,ctx,owner,song:curSng,tab:VIVACE_SONG_TABS.includes(activeTab)?activeTab:"lyrics"};
+    } else return;
+    window.sessionStorage.setItem(VIVACE_VIEW_KEY, JSON.stringify({user,...route}));
+  } catch (_) {}
+}
+function clearVivaceView() {
+  try { window.sessionStorage.removeItem(VIVACE_VIEW_KEY); } catch (_) {}
+}
+async function restoreVivaceView() {
+  let route;
+  const user=vivaceViewUser(), nav=vivaceViewNavigation;
+  if (!user) return false;
+  try {
+    const kind = window.performance?.getEntriesByType?.("navigation")?.[0]?.type;
+    if (kind && kind !== "reload") return false;
+    route = JSON.parse(window.sessionStorage.getItem(VIVACE_VIEW_KEY) || "null");
+  } catch (_) { return false; }
+  if (!route || route.user !== user) return false;
+  if (route.page === "page-home") { goHome(); return true; }
+  if (CU === "admin" && route.page === "page-metodiki") { openMetodiki(); return true; }
+  if (CU === "admin" && route.page === "page-hashtags") { openHashtags(); return true; }
+  if (!["page-student","page-ensemble","page-song"].includes(route.page) || !vivaceCanOpenView(route.ctx,route.owner)) return false;
+  if (route.page !== "page-song" && route.page !== "page-"+route.ctx) return false;
+  const table=route.ctx==="student" ? "students" : "ensembles";
+  try {
+    const rows=await boundedQuery(table,"GET",null,"id=eq."+encodeURIComponent(route.owner),10000);
+    // Never override a user action or identity change while loading.
+    if(vivaceViewNavigation!==nav || vivaceViewUser()!==user)return true;
+    if(rows?.[0]?.id!==route.owner)return false;
+    if(route.ctx==="student")await openSt(route.owner,rows);
+    else await openEn(route.owner,rows);
+    if(vivaceViewNavigation!==nav+1 || vivaceViewUser()!==user)return true;
+    const profile=document.getElementById("page-"+route.ctx);
+    if(!profile.classList.contains("active"))return false;
+    if(route.page==="page-song" && vivaceViewId(route.song)) {
+      await openSong(route.song,route.ctx,rows[0]);
+      const page=document.getElementById("page-song");
+      if(vivaceViewNavigation!==nav+2 || vivaceViewUser()!==user || !page.classList.contains("active"))return true;
+      const index=VIVACE_SONG_TABS.indexOf(route.tab);
+      if(index>0)switchTab(VIVACE_SONG_TABS[index],page.querySelectorAll(".tab-row .tab-btn")[index]);
+    } else if(Array.isArray(route.sections)) {
+      const sections=new Set(route.sections.filter(Number.isInteger));
+      profile.querySelectorAll(".collapsible-header").forEach((header,index)=>{
+        const open=sections.has(index);
+        if(header.classList.contains("open")!==open)toggleCollapsible(header);
+      });
+    }
+    rememberVivaceView();
+    return true;
+  } catch (_) { return vivaceViewNavigation!==nav || vivaceViewUser()!==user; }
+}
+function sp(id) { vivaceViewNavigation++; if (id !== "page-song") { renderSongOriginalLink(false); clearScoreReaders(); } document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); rememberVivaceView(); }
 function load(v) { document.getElementById("loading-ov").style.display = v ? "flex" : "none"; }
 function openM(id) { document.getElementById(id).classList.add("open"); }
 function closeM(id) { document.getElementById(id).classList.remove("open"); }
@@ -1044,6 +1126,7 @@ function switchTab(n, b) {
   document.getElementById("tab-" + n).classList.add("act");
   renderSongOriginalLink(n === "original");
   if(n === "notes") activateScoreNotes();
+  if (document.getElementById("page-song").classList.contains("active")) rememberVivaceView();
 }
 function insertPhotoTheory(event, id) {
   const f = event.target.files[0]; if (!f) return;
@@ -1199,9 +1282,10 @@ function renderAdm() {
   ]);
 }
 
-async function openSt(id) {
+async function openSt(id, freshRows = null) {
   if (CU !== "admin" && !(CU && CU.type === "student" && CU.id === id)) { openM("modal-login"); return; }
   load(true);
+  if (freshRows) _entityCache["st_"+id] = freshRows;
   if (!_entityCache["st_"+id]) _entityCache["st_"+id] = await dbGet("students","id=eq."+id);
   const rows = _entityCache["st_"+id]; load(false);
   if (!rows || !rows.length) { toast("Ученик не найден"); return; }
@@ -1228,9 +1312,10 @@ async function openSt(id) {
   sp("page-student");
 }
 
-async function openEn(id) {
+async function openEn(id, freshRows = null) {
   if (CU !== "admin" && !(CU && CU.type === "ensemble" && CU.id === id)) { openM("modal-login"); return; }
   load(true);
+  if (freshRows) _entityCache["en_"+id] = freshRows;
   if (!_entityCache["en_"+id]) _entityCache["en_"+id] = await dbGet("ensembles","id=eq."+id);
   const rows = _entityCache["en_"+id]; load(false);
   if (!rows || !rows.length) { toast("Ансамбль не найден"); return; }
@@ -1696,10 +1781,14 @@ function canEditSongLyrics(context, ownerId) {
   return !!ownerId && (CU === "admin" || (context === "student" && CU?.type === "student" && CU.id === ownerId));
 }
 let lyricsView = 0;
-async function openSong(songId, ctx) {
-  let ent;
-  if (ctx === "student") { const r = await dbGetCached("students", "id=eq." + curSt); ent = r && r[0]; prevSngPage = "student"; }
-  else { const r = await dbGetCached("ensembles", "id=eq." + curEn); ent = r && r[0]; prevSngPage = "ensemble"; }
+async function openSong(songId, ctx, freshEntity = null) {
+  const owner = ctx === "student" ? curSt : curEn;
+  if (!vivaceCanOpenView(ctx,owner)) return;
+  const user = vivaceViewUser(), nav = vivaceViewNavigation;
+  const table = ctx === "student" ? "students" : "ensembles";
+  const ent = freshEntity || (await dbGetCached(table, "id=eq." + encodeURIComponent(owner)))?.[0];
+  if (vivaceViewNavigation!==nav || vivaceViewUser()!==user || ent?.id!==owner) return;
+  prevSngPage = ctx;
   if (!ent) return;
   const songs = Array.isArray(ent.songs) ? ent.songs : [];
   const song = songs.find(s => s.id === songId); if (!song) return;
@@ -2591,7 +2680,7 @@ async function doLogin() {
   if (er && er.length) { CU = {type:"ensemble",id:er[0].id,name:er[0].name}; localStorage.setItem("vcu",JSON.stringify(CU)); updateNav(); closeM("modal-login"); btn.textContent="Войти"; btn.disabled=false; await openEn(er[0].id); return; }
   errEl.textContent = "Неверный логин или пароль"; errEl.style.display = "block"; btn.textContent = "Войти"; btn.disabled = false;
 }
-function doLogout() { CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
+function doLogout() { clearVivaceView(); CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
 
 async function createAdminProfile(table) {
   if (CU !== "admin" || profileSaving[table]) return;
@@ -2900,6 +2989,7 @@ function toggleCollapsible(el) {
   const body = header.nextElementSibling;
   header.classList.toggle('open');
   body.classList.toggle('open');
+  rememberVivaceView();
 }
 
 async function init() {
@@ -2910,6 +3000,9 @@ async function init() {
   document.getElementById("about-photo-wrap").onclick = triggerAboutPhoto;
   // Hide the loading overlay immediately
   load(false);
+
+  if (CU === "admin") document.getElementById("afisha-admin-zone").style.display = "block";
+  if (await restoreVivaceView()) return;
 
   // Go to user's page right away
   if (CU && CU !== "admin") {
