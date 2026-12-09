@@ -263,7 +263,14 @@ footer span{color:var(--indigo-light);}
 .score-note-header{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin-bottom:.45rem}
 .score-note-name{min-width:0;overflow-wrap:anywhere;flex:1 1 11rem;color:var(--text);font-size:.84rem}
 .score-note-open{color:var(--indigo-light);font-size:.82rem}
-.score-note-image{max-width:100%;border-radius:8px}
+.score-image-view{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:#151422}
+.score-image-toolbar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.45rem;background:#211e33;padding:.45rem;border-bottom:1px solid var(--border)}
+.score-image-toolbar button{min-width:44px;min-height:44px;color:var(--text);font-size:1rem}
+.score-image-toolbar button:disabled{opacity:.42;cursor:default}
+.score-image-toolbar button:focus-visible{outline:2px solid var(--indigo-light);outline-offset:2px}
+.score-image-percent{min-width:5ch;text-align:center;color:var(--text-muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.score-image-shell{max-width:100%;max-height:72vh;padding:7px;overflow:auto;overscroll-behavior:contain}
+.score-note-image{display:block;width:auto;height:auto;max-width:none;margin-inline:auto;border-radius:4px}
 .score-pdf{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
 .score-pdf summary{padding:.6rem .8rem;cursor:pointer;color:var(--text);font-size:.85rem}
 .score-pdf-slot>p{padding:.6rem .8rem;color:var(--text-muted)}
@@ -1768,9 +1775,12 @@ function renderSongFiles(pid, files, emptyId, type) {
 }
 const scorePdfViewerMarkup = "\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\n\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\u003cmeta name=\"referrer\" content=\"no-referrer\">\n\u003cstyle>\n*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#151422;color:#f2effb;font:14px/1.35 system-ui,sans-serif}\nheader{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:8px;background:#211e33;border-bottom:1px solid #474164}\nbutton{color:inherit;background:#302a49;border:1px solid #6b638c;border-radius:7px;min-width:42px;min-height:42px;font:inherit;cursor:pointer}\nbutton:disabled{opacity:.42;cursor:default}button:focus-visible{outline:2px solid #d5c9ff;outline-offset:2px}\noutput{min-width:5ch;text-align:center}#status{padding:10px;text-align:center;color:#e3def1}#status:empty{display:none}\n#paper{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:7px}\ncanvas{display:block;background:white;margin:auto;max-width:none}canvas[hidden]{display:none}\n\u003c/style>\u003c/head>\n\u003cbody>\n\u003cheader aria-label=\"Управление просмотром PDF\">\n\u003cbutton id=\"prev\" type=\"button\" aria-label=\"Предыдущая страница\" disabled>‹\u003c/button>\n\u003coutput id=\"page\" aria-live=\"polite\">– / –\u003c/output>\n\u003cbutton id=\"next\" type=\"button\" aria-label=\"Следующая страница\" disabled>›\u003c/button>\n\u003cbutton id=\"minus\" type=\"button\" aria-label=\"Уменьшить ноты\" disabled>−\u003c/button>\n\u003cbutton id=\"plus\" type=\"button\" aria-label=\"Увеличить ноты\" disabled>+\u003c/button>\n\u003c/header>\n\u003cdiv id=\"status\" role=\"status\">Загружаем ноты…\u003c/div>\n\u003cmain id=\"paper\">\u003ccanvas id=\"canvas\" role=\"img\" aria-label=\"Страница нот\" hidden>\u003c/canvas>\u003c/main>\n\u003cscript type=\"module\">\nconst root=\"https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/\";\nconst el=id=>document.getElementById(id);\nconst prev=el(\"prev\"),next=el(\"next\"),minus=el(\"minus\"),plus=el(\"plus\"),pageLabel=el(\"page\");\nconst status=el(\"status\"),canvas=el(\"canvas\"),paper=el(\"paper\");\nlet pdf=null,pageNumber=1,zoom=1,drawing=false,redraw=false,requested=false;\nfunction controls() {\n  prev.disabled=drawing||!pdf||pageNumber===1;\n  next.disabled=drawing||!pdf||pageNumber===pdf.numPages;\n  minus.disabled=drawing||!pdf||zoom\u003c=.75;\n  plus.disabled=drawing||!pdf||zoom>=2.5;\n}\nasync function render() {\n  if (!pdf) return;\n  if (drawing) { redraw=true;return; }\n  drawing=true; controls();\n  try {\n    pageLabel.textContent=pageNumber+\" / \"+pdf.numPages;\n    const page=await pdf.getPage(pageNumber);\n    const natural=page.getViewport({scale:1});\n    const fit=Math.max(100,paper.clientWidth-16)/natural.width;\n    const viewport=page.getViewport({scale:Math.min(1.7,fit)*zoom});\n    const resolution=Math.min(devicePixelRatio||1,2,Math.sqrt(10000000/(viewport.width*viewport.height)));\n    canvas.width=Math.max(1,Math.floor(viewport.width*resolution));\n    canvas.height=Math.max(1,Math.floor(viewport.height*resolution));\n    canvas.style.width=Math.floor(viewport.width)+\"px\";\n    canvas.style.height=Math.floor(viewport.height)+\"px\";\n    await page.render({canvas,viewport,transform:[resolution,0,0,resolution,0,0]}).promise;\n    canvas.setAttribute(\"aria-label\",\"Ноты, страница \"+pageNumber+\" из \"+pdf.numPages);\n    canvas.hidden=false; status.textContent=\"\";\n  } catch (_) {\n    canvas.hidden=true; status.textContent=\"Не удалось показать страницу. Открой PDF в новой вкладке.\";\n  } finally { drawing=false; controls(); if(redraw){redraw=false;void render();} }\n}\nprev.onclick=()=>{if(pageNumber>1){pageNumber--;paper.scrollTop=0;void render();}};\nnext.onclick=()=>{if(pageNumber\u003cpdf.numPages){pageNumber++;paper.scrollTop=0;void render();}};\nminus.onclick=()=>{zoom=Math.max(.75,zoom-.25);void render();};\nplus.onclick=()=>{zoom=Math.min(2.5,zoom+.25);void render();};\nconst resized=()=>{ if (pdf) void render(); };\nif (typeof ResizeObserver===\"function\") {\n  let width=0;\n  new ResizeObserver(()=>{if(width!==paper.clientWidth){width=paper.clientWidth;resized();}}).observe(paper);\n} else addEventListener(\"resize\",resized);\naddEventListener(\"message\",async event=>{\n  if (event.source!==parent || event.data?.kind!==\"vivace-score-pdf\" || requested) return;\n  requested=true;\n  if (!(event.data.buffer instanceof ArrayBuffer)) {\n    status.textContent=\"Не удалось загрузить PDF. Открой его в новой вкладке.\";\n    return;\n  }\n  try {\n    const lib=await import(root+\"legacy/build/pdf.min.mjs\");\n    lib.GlobalWorkerOptions.workerSrc=root+\"legacy/build/pdf.worker.min.mjs\";\n    pdf=await lib.getDocument({\n      data:new Uint8Array(event.data.buffer), cMapUrl:root+\"cmaps/\", cMapPacked:true,\n      standardFontDataUrl:root+\"standard_fonts/\", wasmUrl:root+\"wasm/\",\n      isEvalSupported:false, enableXfa:false\n    }).promise;\n    await render();\n  } catch (_) {\n    status.textContent=\"Не удалось открыть PDF здесь. Открой его в новой вкладке.\";\n  }\n});\nparent.postMessage({kind:\"vivace-score-ready\"},\"*\");\n\u003c/script>\u003c/body>\u003c/html>\n";
 let scorePdfReaders = [];
+let scoreImageReaders = [];
 function clearScoreReaders() {
   for (const reader of scorePdfReaders) reader.close();
   scorePdfReaders = [];
+  for (const reader of scoreImageReaders) reader.close();
+  scoreImageReaders = [];
 }
 function noteAssetUrl(raw) {
   if (typeof raw !== "string" || !raw.trim()) return null;
@@ -1832,6 +1842,50 @@ function activateScoreNotes() {
   if (scorePdfReaders.length!==1) return;
   const reader=scorePdfReaders[0];reader.panel.open=true;reader.show();
 }
+function makeScoreImageViewer(url, name) {
+  const view = document.createElement("section"); view.className = "score-image-view";
+  const bar = document.createElement("div"); bar.className = "score-image-toolbar";
+  bar.setAttribute("role","group");bar.setAttribute("aria-label","Масштаб нот-картинки");
+  const shell = document.createElement("div"); shell.className = "score-image-shell";
+  const img = document.createElement("img");img.alt=name;img.loading="lazy";img.className="score-note-image";
+  const value = document.createElement("output"); value.className="score-image-percent";
+  value.setAttribute("aria-live","polite");
+  const levels=[50,75,100,125,150,175,200,225,250,275,300];
+  let step=2;
+  function fit() {
+    const loaded=img.complete && img.naturalWidth>0;
+    const available=shell.clientWidth-16;
+    value.textContent=levels[step]+"%";
+    less.disabled=!loaded||step===0;
+    more.disabled=!loaded||step===levels.length-1;
+    if(loaded && available>0) img.style.width=Math.max(1,Math.round(Math.min(img.naturalWidth,available)*levels[step]/100))+"px";
+  }
+  function change(delta) {
+    const old=img.offsetWidth||1;
+    const center=(shell.scrollLeft+shell.clientWidth/2)/old;
+    step=Math.max(0,Math.min(levels.length-1,step+delta)); fit();
+    shell.scrollLeft=Math.round(center*img.offsetWidth-shell.clientWidth/2);
+  }
+  function button(text,label,delta) {
+    const b=document.createElement("button");b.type="button";b.className="btn-ghost";b.textContent=text;
+    b.setAttribute("aria-label",label);b.title=label;b.disabled=true;
+    b.addEventListener("click",()=>change(delta));
+    return b;
+  }
+  const less=button("−","Уменьшить картинку с нотами",-1),more=button("+","Увеличить картинку с нотами",1);
+  bar.append(less,value,more); shell.append(img);view.append(bar,shell);
+  img.addEventListener("load",fit);img.addEventListener("error",fit);
+  let stop=()=>window.removeEventListener("resize",fit);
+  if (typeof ResizeObserver==="function") {
+    let width=0;
+    const observer=new ResizeObserver(()=>{if(width!==shell.clientWidth){width=shell.clientWidth;fit();}});
+    observer.observe(shell); stop=()=>observer.disconnect();
+  } else window.addEventListener("resize",fit);
+  scoreImageReaders.push({close:stop});
+  img.src=url.href; fit();
+  return view;
+}
+
 function renderNotes(notes) {
   clearScoreReaders();
   const el=document.getElementById("notes-files"), em=document.getElementById("notes-empty");
@@ -1856,9 +1910,7 @@ function renderNotes(notes) {
     }
     card.append(header);
     if(isPdf) card.append(makeScorePdfReader(url,name));
-    else {
-      const img=document.createElement("img");img.src=url.href;img.alt=name;img.loading="lazy";img.className="score-note-image";card.append(img);
-    }
+    else card.append(makeScoreImageViewer(url,name));
     el.append(card);
   }
   if(em)em.style.display=el.childElementCount?"none":"block";
