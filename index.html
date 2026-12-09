@@ -259,6 +259,15 @@ footer span{color:var(--indigo-light);}
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 .video-embed-wrap{position:relative;width:100%;padding-bottom:56.25%;border-radius:var(--radius);overflow:hidden;background:#000;margin-bottom:.6rem;}
+.score-note-card{margin:.65rem 0 1rem}
+.score-note-header{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin-bottom:.45rem}
+.score-note-name{min-width:0;overflow-wrap:anywhere;flex:1 1 11rem;color:var(--text);font-size:.84rem}
+.score-note-open{color:var(--indigo-light);font-size:.82rem}
+.score-note-image{max-width:100%;border-radius:8px}
+.score-pdf{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.score-pdf summary{padding:.6rem .8rem;cursor:pointer;color:var(--text);font-size:.85rem}
+.score-pdf-slot>p{padding:.6rem .8rem;color:var(--text-muted)}
+.score-pdf-frame{width:100%;height:clamp(360px,72vh,820px);display:block;border:0;background:#151422}
 .song-original-external{color:var(--indigo-light);font-size:.82rem;display:inline-block}
 .song-original-form{margin-top:1rem}
 .song-original-form-row{display:flex;flex-wrap:wrap;gap:.5rem}
@@ -1014,7 +1023,7 @@ const ADM_L = "admin", ADM_P = "vivace2024";
 let CU = null, curSt = null, curEn = null, curSng = null, curSngCtx = null, prevSngPage = null;
 let pendAfImg = null, pendNewsImg = null, addSngCtx = null;
 
-function sp(id) { if (id !== "page-song") renderSongOriginalLink(false); document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); }
+function sp(id) { if (id !== "page-song") { renderSongOriginalLink(false); clearScoreReaders(); } document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); }
 function load(v) { document.getElementById("loading-ov").style.display = v ? "flex" : "none"; }
 function openM(id) { document.getElementById(id).classList.add("open"); }
 function closeM(id) { document.getElementById(id).classList.remove("open"); }
@@ -1027,6 +1036,7 @@ function switchTab(n, b) {
   if (b) b.classList.add("act"); else document.querySelector(".tab-row .tab-btn").classList.add("act");
   document.getElementById("tab-" + n).classList.add("act");
   renderSongOriginalLink(n === "original");
+  if(n === "notes") activateScoreNotes();
 }
 function insertPhotoTheory(event, id) {
   const f = event.target.files[0]; if (!f) return;
@@ -1756,14 +1766,103 @@ function renderSongFiles(pid, files, emptyId, type) {
       ${f.type==="video" ? `<video controls src="${f.url}" style="width:100%;max-height:200px;border-radius:6px"></video>` : `<audio controls src="${f.url}" style="width:100%;height:34px"></audio>`}
     </div>`).join("");
 }
+const scorePdfViewerMarkup = "\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\n\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\u003cmeta name=\"referrer\" content=\"no-referrer\">\n\u003cstyle>\n*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#151422;color:#f2effb;font:14px/1.35 system-ui,sans-serif}\nheader{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:8px;background:#211e33;border-bottom:1px solid #474164}\nbutton{color:inherit;background:#302a49;border:1px solid #6b638c;border-radius:7px;min-width:42px;min-height:42px;font:inherit;cursor:pointer}\nbutton:disabled{opacity:.42;cursor:default}button:focus-visible{outline:2px solid #d5c9ff;outline-offset:2px}\noutput{min-width:5ch;text-align:center}#status{padding:10px;text-align:center;color:#e3def1}#status:empty{display:none}\n#paper{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:7px}\ncanvas{display:block;background:white;margin:auto;max-width:none}canvas[hidden]{display:none}\n\u003c/style>\u003c/head>\n\u003cbody>\n\u003cheader aria-label=\"Управление просмотром PDF\">\n\u003cbutton id=\"prev\" type=\"button\" aria-label=\"Предыдущая страница\" disabled>‹\u003c/button>\n\u003coutput id=\"page\" aria-live=\"polite\">– / –\u003c/output>\n\u003cbutton id=\"next\" type=\"button\" aria-label=\"Следующая страница\" disabled>›\u003c/button>\n\u003cbutton id=\"minus\" type=\"button\" aria-label=\"Уменьшить ноты\" disabled>−\u003c/button>\n\u003cbutton id=\"plus\" type=\"button\" aria-label=\"Увеличить ноты\" disabled>+\u003c/button>\n\u003c/header>\n\u003cdiv id=\"status\" role=\"status\">Загружаем ноты…\u003c/div>\n\u003cmain id=\"paper\">\u003ccanvas id=\"canvas\" role=\"img\" aria-label=\"Страница нот\" hidden>\u003c/canvas>\u003c/main>\n\u003cscript type=\"module\">\nconst root=\"https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/\";\nconst el=id=>document.getElementById(id);\nconst prev=el(\"prev\"),next=el(\"next\"),minus=el(\"minus\"),plus=el(\"plus\"),pageLabel=el(\"page\");\nconst status=el(\"status\"),canvas=el(\"canvas\"),paper=el(\"paper\");\nlet pdf=null,pageNumber=1,zoom=1,drawing=false,redraw=false,requested=false;\nfunction controls() {\n  prev.disabled=drawing||!pdf||pageNumber===1;\n  next.disabled=drawing||!pdf||pageNumber===pdf.numPages;\n  minus.disabled=drawing||!pdf||zoom\u003c=.75;\n  plus.disabled=drawing||!pdf||zoom>=2.5;\n}\nasync function render() {\n  if (!pdf) return;\n  if (drawing) { redraw=true;return; }\n  drawing=true; controls();\n  try {\n    pageLabel.textContent=pageNumber+\" / \"+pdf.numPages;\n    const page=await pdf.getPage(pageNumber);\n    const natural=page.getViewport({scale:1});\n    const fit=Math.max(100,paper.clientWidth-16)/natural.width;\n    const viewport=page.getViewport({scale:Math.min(1.7,fit)*zoom});\n    const resolution=Math.min(devicePixelRatio||1,2,Math.sqrt(10000000/(viewport.width*viewport.height)));\n    canvas.width=Math.max(1,Math.floor(viewport.width*resolution));\n    canvas.height=Math.max(1,Math.floor(viewport.height*resolution));\n    canvas.style.width=Math.floor(viewport.width)+\"px\";\n    canvas.style.height=Math.floor(viewport.height)+\"px\";\n    await page.render({canvas,viewport,transform:[resolution,0,0,resolution,0,0]}).promise;\n    canvas.setAttribute(\"aria-label\",\"Ноты, страница \"+pageNumber+\" из \"+pdf.numPages);\n    canvas.hidden=false; status.textContent=\"\";\n  } catch (_) {\n    canvas.hidden=true; status.textContent=\"Не удалось показать страницу. Открой PDF в новой вкладке.\";\n  } finally { drawing=false; controls(); if(redraw){redraw=false;void render();} }\n}\nprev.onclick=()=>{if(pageNumber>1){pageNumber--;paper.scrollTop=0;void render();}};\nnext.onclick=()=>{if(pageNumber\u003cpdf.numPages){pageNumber++;paper.scrollTop=0;void render();}};\nminus.onclick=()=>{zoom=Math.max(.75,zoom-.25);void render();};\nplus.onclick=()=>{zoom=Math.min(2.5,zoom+.25);void render();};\nconst resized=()=>{ if (pdf) void render(); };\nif (typeof ResizeObserver===\"function\") {\n  let width=0;\n  new ResizeObserver(()=>{if(width!==paper.clientWidth){width=paper.clientWidth;resized();}}).observe(paper);\n} else addEventListener(\"resize\",resized);\naddEventListener(\"message\",async event=>{\n  if (event.source!==parent || event.data?.kind!==\"vivace-score-pdf\" || requested) return;\n  requested=true;\n  if (!(event.data.buffer instanceof ArrayBuffer)) {\n    status.textContent=\"Не удалось загрузить PDF. Открой его в новой вкладке.\";\n    return;\n  }\n  try {\n    const lib=await import(root+\"legacy/build/pdf.min.mjs\");\n    lib.GlobalWorkerOptions.workerSrc=root+\"legacy/build/pdf.worker.min.mjs\";\n    pdf=await lib.getDocument({\n      data:new Uint8Array(event.data.buffer), cMapUrl:root+\"cmaps/\", cMapPacked:true,\n      standardFontDataUrl:root+\"standard_fonts/\", wasmUrl:root+\"wasm/\",\n      isEvalSupported:false, enableXfa:false\n    }).promise;\n    await render();\n  } catch (_) {\n    status.textContent=\"Не удалось открыть PDF здесь. Открой его в новой вкладке.\";\n  }\n});\nparent.postMessage({kind:\"vivace-score-ready\"},\"*\");\n\u003c/script>\u003c/body>\u003c/html>\n";
+let scorePdfReaders = [];
+function clearScoreReaders() {
+  for (const reader of scorePdfReaders) reader.close();
+  scorePdfReaders = [];
+}
+function noteAssetUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const u = new URL(raw, location.href);
+    if (u.username || u.password) return null;
+    if (u.protocol === "https:" || u.protocol === "http:" || (u.protocol === "blob:" && u.origin === location.origin)) return u;
+  } catch (_) {}
+  return null;
+}
+function makeScorePdfReader(url, name) {
+  const panel = document.createElement("details");
+  panel.className = "score-pdf";
+  const label = document.createElement("summary"); label.textContent = "Смотреть PDF";
+  const slot = document.createElement("div"); slot.className = "score-pdf-slot";
+  panel.append(label,slot);
+  let frame, controller, timeout, ready;
+  function close() {
+    clearTimeout(timeout);
+    if (ready) window.removeEventListener("message",ready);
+    controller?.abort();
+    frame?.remove(); frame=null;
+  }
+  function show() {
+    if (frame || !panel.isConnected) return;
+    slot.replaceChildren();
+    frame=document.createElement("iframe");
+    frame.className="score-pdf-frame";frame.title="PDF-ноты: "+name;
+    frame.setAttribute("sandbox","allow-scripts");
+    frame.referrerPolicy="no-referrer";
+    const current=frame, ac=new AbortController();
+    controller=ac;
+    timeout=setTimeout(()=>{
+      if(frame!==current)return;
+      close();
+      const p=document.createElement("p");p.textContent="Не удалось загрузить просмотр. Открой PDF в новой вкладке.";
+      slot.append(p);
+    }, 35000);
+    ready=async event=>{
+      if(event.source!==current.contentWindow||event.data?.kind!=="vivace-score-ready")return;
+      window.removeEventListener("message",ready);
+      try {
+        const response=await fetch(url.href,{signal:ac.signal,credentials:"same-origin",referrerPolicy:"no-referrer"});
+        if(!response.ok)throw new Error("Cannot fetch PDF");
+        const buffer=await response.arrayBuffer();
+        if(frame===current)current.contentWindow?.postMessage({kind:"vivace-score-pdf",buffer},"*",[buffer]);
+      } catch (_) {
+        if(frame===current)current.contentWindow?.postMessage({kind:"vivace-score-pdf"},"*");
+      } finally {if(frame===current)clearTimeout(timeout);}
+    };
+    window.addEventListener("message",ready);
+    current.srcdoc=scorePdfViewerMarkup; slot.append(current);
+  }
+  panel.addEventListener("toggle",()=>{if(panel.open)show();else close();});
+  const reader={panel,show,close};scorePdfReaders.push(reader);
+  return panel;
+}
+function activateScoreNotes() {
+  if (scorePdfReaders.length!==1) return;
+  const reader=scorePdfReaders[0];reader.panel.open=true;reader.show();
+}
 function renderNotes(notes) {
-  const el = document.getElementById("notes-files"), em = document.getElementById("notes-empty");
-  if (!notes || !notes.length) { el.innerHTML = ""; if (em) em.style.display = "block"; return; }
-  if (em) em.style.display = "none";
-  el.innerHTML = notes.map((n, i) => n.isPdf
-    ? `<div style="display:flex;align-items:center;gap:.55rem;margin-bottom:.5rem"><span style="color:var(--rust-light)">📄</span><a href="${n.url}" download="${n.name}" style="color:var(--indigo-light);font-size:.83rem">${n.name}</a><a class="btn-dl" href="${n.url}" download="${n.name}">⬇</a>${CU === "admin" ? `<button class="media-del" onclick="delNote(${i})">✕</button>` : ""}</div>`
-    : `<div style="margin-bottom:.8rem"><div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.3rem"><span style="color:var(--indigo-light);font-size:.83rem">🖼 ${n.name}</span>${CU === "admin" ? `<button class="media-del" onclick="delNote(${i})">✕</button>` : ""}</div><img src="${n.url}" alt="${n.name}" style="max-width:100%;border-radius:8px;border:1px solid var(--border)"></div>`
-  ).join("");
+  clearScoreReaders();
+  const el=document.getElementById("notes-files"), em=document.getElementById("notes-empty");
+  el.replaceChildren();
+  for (const [i,n] of (Array.isArray(notes)?notes:[]).entries()) {
+    const url=noteAssetUrl(n?.url); if (!url) continue;
+    const name=typeof n.name==="string"&&n.name.trim()?n.name:"Ноты";
+    const isPdf=n.isPdf===true||/\.pdf$/i.test(name)||/\.pdf$/i.test(url.pathname);
+    const card=document.createElement("div");card.className="score-note-card";
+    const header=document.createElement("div");header.className="score-note-header";
+    const title=document.createElement("span");title.className="score-note-name";title.textContent=(isPdf?"📄 ":"🖼 ")+name;
+    const open=document.createElement("a");open.className="score-note-open";open.href=url.href;
+    open.target="_blank";open.rel="noopener noreferrer";open.textContent="↗ Открыть в новой вкладке";
+    const save=document.createElement("a");save.className="btn-dl";save.href=url.href;save.download=name;
+    save.textContent="⬇";save.title="Скачать "+name;save.setAttribute("aria-label","Скачать "+name);
+    header.append(title);
+    if(isPdf) header.append(open);
+    header.append(save);
+    if(CU==="admin") {
+      const del=document.createElement("button");del.type="button";del.className="media-del";
+      del.title="Удалить ноты";del.textContent="✕";del.addEventListener("click",()=>delNote(i));header.append(del);
+    }
+    card.append(header);
+    if(isPdf) card.append(makeScorePdfReader(url,name));
+    else {
+      const img=document.createElement("img");img.src=url.href;img.alt=name;img.loading="lazy";img.className="score-note-image";card.append(img);
+    }
+    el.append(card);
+  }
+  if(em)em.style.display=el.childElementCount?"none":"block";
+  if(document.getElementById("page-song").classList.contains("active")&&document.getElementById("tab-notes").classList.contains("act"))activateScoreNotes();
 }
 
 async function getSE() {
