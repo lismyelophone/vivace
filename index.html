@@ -157,7 +157,13 @@ footer span{color:var(--indigo-light);}
 .tab-btn{padding:.32rem .85rem;border-radius:20px;font-size:0.76rem;font-weight:500;cursor:pointer;background:transparent;border:1px solid var(--border);color:var(--text-muted);font-family:var(--font-body);transition:all .15s;}
 .tab-btn.act{background:var(--indigo);border-color:var(--indigo);color:#fff;}
 .tab-p{display:none;}.tab-p.act{display:block;}
-.lyrics-box{font-size:0.88rem;color:#d0d0da;line-height:2.1;white-space:pre-wrap;min-height:80px;overflow-wrap:anywhere;}
+.lyrics-heading{justify-content:space-between;flex-wrap:wrap}
+.lyrics-actions,.lyrics-size-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.lyrics-size-controls .btn-ghost{min-width:44px;min-height:44px;color:var(--text);font-size:.9rem;padding:.25rem .4rem;line-height:1}
+.lyrics-size-controls .btn-ghost:disabled{opacity:.42;cursor:default}
+.lyrics-size-controls .btn-ghost:focus-visible{outline:2px solid var(--indigo-light);outline-offset:2px}
+.lyrics-size-value{min-width:4ch;text-align:center;color:var(--text-muted);font:500 .78rem var(--font-body);font-variant-numeric:tabular-nums}
+.lyrics-box{font-size:var(--lyrics-font-size,0.88rem);color:#d0d0da;line-height:2.1;white-space:pre-wrap;min-height:80px;overflow-wrap:anywhere;}
 .lyrics-box[contenteditable="false"]:empty::before{content:attr(data-placeholder);color:var(--text-dim);}
 .lyrics-box[contenteditable="true"]{outline:none;border:1px dashed var(--border);border-radius:var(--radius);padding:.55rem;}
 .form-g{margin-bottom:.9rem;}
@@ -776,7 +782,17 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
     </div>
     <div class="tab-p act" id="tab-lyrics">
       <div class="block">
-        <div class="block-title" style="justify-content:space-between"><span>📝 Текст</span><button id="ly-edit-btn" class="btn-ghost" onclick="toggleLyrics()" style="display:none">✏️ Редактировать</button></div>
+        <div class="block-title lyrics-heading">
+          <span>📝 Текст</span>
+          <div class="lyrics-actions">
+            <div class="lyrics-size-controls" role="group" aria-label="Размер текста песни">
+              <button type="button" class="btn-ghost" id="lyrics-size-down" aria-label="Уменьшить текст песни" aria-controls="song-lyrics" title="Уменьшить текст песни">А−</button>
+              <output class="lyrics-size-value" id="lyrics-size-value" aria-live="polite">100%</output>
+              <button type="button" class="btn-ghost" id="lyrics-size-up" aria-label="Увеличить текст песни" aria-controls="song-lyrics" title="Увеличить текст песни">А+</button>
+            </div>
+            <button type="button" id="ly-edit-btn" class="btn-ghost" onclick="toggleLyrics()" style="display:none">✏️ Редактировать</button>
+          </div>
+        </div>
         <div id="song-lyrics" class="lyrics-box" contenteditable="false" style="pointer-events:none" data-placeholder="Текст не добавлен"></div>
         <div class="save-ind" id="lyrics-saved">✓ Сохранено</div>
       </div>
@@ -1800,6 +1816,36 @@ function cleanSongLyrics(html) {
   append(template.content, result);
   return result.textContent.trim() ? result.innerHTML : "";
 }
+// A local reader preference, independent of stored lyrics and account permissions.
+(function setupLyricsSize() {
+  const values = [80, 90, 100, 120, 140, 160, 180, 200, 220];
+  const key = "vivace-lyrics-size";
+  const editor = document.getElementById("song-lyrics");
+  const smaller = document.getElementById("lyrics-size-down");
+  const larger = document.getElementById("lyrics-size-up");
+  const label = document.getElementById("lyrics-size-value");
+  let value = 100;
+  try {
+    const saved = Number(window.localStorage.getItem(key));
+    if (values.includes(saved)) value = saved;
+  } catch (_) {}
+  let index = values.indexOf(value);
+  function paint() {
+    const percent = values[index];
+    editor.style.setProperty("--lyrics-font-size", (0.0088 * percent).toFixed(3) + "rem");
+    label.textContent = percent + "%";
+    smaller.disabled = index === 0;
+    larger.disabled = index === values.length - 1;
+  }
+  function change(delta) {
+    index = Math.max(0, Math.min(values.length - 1, index + delta));
+    paint();
+    try { window.localStorage.setItem(key, String(values[index])); } catch (_) {}
+  }
+  smaller.addEventListener("click", () => change(-1));
+  larger.addEventListener("click", () => change(1));
+  paint();
+})();
 document.getElementById("song-lyrics").addEventListener("paste", event => {
   const editor = event.currentTarget;
   if (!editor.isContentEditable) return;
