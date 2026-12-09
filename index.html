@@ -1670,6 +1670,10 @@ async function submitSongCopy() {
   }
 }
 
+function canEditSongLyrics(context, ownerId) {
+  return !!ownerId && (CU === "admin" || (context === "student" && CU?.type === "student" && CU.id === ownerId));
+}
+let lyricsView = 0;
 async function openSong(songId, ctx) {
   let ent;
   if (ctx === "student") { const r = await dbGetCached("students", "id=eq." + curSt); ent = r && r[0]; prevSngPage = "student"; }
@@ -1677,6 +1681,7 @@ async function openSong(songId, ctx) {
   if (!ent) return;
   const songs = Array.isArray(ent.songs) ? ent.songs : [];
   const song = songs.find(s => s.id === songId); if (!song) return;
+  lyricsView++;
   curSng = songId; curSngCtx = ctx; const isA = CU === "admin";
   document.getElementById("song-title").textContent = song.name;
   document.getElementById("song-meta").textContent = (song.author || "") + (song.key ? " · " + song.key : "");
@@ -1686,7 +1691,11 @@ async function openSong(songId, ctx) {
   const ly = document.getElementById("song-lyrics");
   ly.innerHTML = cleanSongLyrics(song.lyrics);
   ly.contentEditable = "false"; ly.style.pointerEvents = "none";
-  document.getElementById("ly-edit-btn").style.display = isA ? "inline-block" : "none";
+  const lyricsEdit = document.getElementById("ly-edit-btn");
+  lyricsEdit.disabled = false;
+  lyricsEdit.textContent = "✏️ Редактировать";
+  lyricsEdit.style.display = canEditSongLyrics(ctx, ent.id) ? "inline-block" : "none";
+  document.getElementById("lyrics-saved").classList.remove("show");
   const origFiles = song.originals || (song.original ? [song.original] : []);
   renderSongFiles("orig-player", origFiles, "orig-empty", "original");
   document.getElementById("orig-dl").innerHTML = "";
@@ -1867,15 +1876,45 @@ document.getElementById("song-lyrics").addEventListener("paste", event => {
   sel.removeAllRanges(); sel.addRange(range);
 });
 async function toggleLyrics() {
-  const el = document.getElementById("song-lyrics");
-  if (el.contentEditable === "true") {
-    const res = await getSE(); if (!res) return;
-    const {ent, table, fid} = res; const songs = Array.isArray(ent.songs) ? [...ent.songs] : [];
-    const si = songs.findIndex(s => s.id === curSng);
-    if (si >= 0) { songs[si].lyrics = cleanSongLyrics(el.innerHTML); load(true); await dbPatch(table, "id=eq." + fid, {songs}); load(false); }
-    el.contentEditable = "false"; el.style.pointerEvents = "none";
-    document.getElementById("ly-edit-btn").textContent = "✏️ Редактировать"; showInd("lyrics-saved");
-  } else { el.contentEditable = "true"; el.style.pointerEvents = "auto"; el.focus(); document.getElementById("ly-edit-btn").textContent = "💾 Сохранить"; }
+  const el = document.getElementById("song-lyrics"), button = document.getElementById("ly-edit-btn");
+  const ctx = curSngCtx, owner = ctx === "student" ? curSt : curEn, songId = curSng, view = lyricsView;
+  if (!songId || button.disabled || !canEditSongLyrics(ctx, owner)) return;
+  if (el.contentEditable !== "true") {
+    el.contentEditable = "true"; el.style.pointerEvents = "auto";
+    button.textContent = "💾 Сохранить"; el.focus();
+    return;
+  }
+  const table = ctx === "student" ? "students" : "ensembles", filter = "id=eq." + encodeURIComponent(owner);
+  const draft = cleanSongLyrics(el.innerHTML);
+  const sameView = () => lyricsView === view && curSng === songId && curSngCtx === ctx
+    && (ctx === "student" ? curSt : curEn) === owner
+    && canEditSongLyrics(ctx, owner) && document.getElementById("page-song").classList.contains("active");
+  button.disabled = true; button.textContent = "Сохраняем…";
+  el.contentEditable = "false";
+  try {
+    const rows = await boundedQuery(table, "GET", null, "select=id,songs&" + filter);
+    const list = rows?.[0]?.id === owner && Array.isArray(rows[0].songs) ? rows[0].songs : [];
+    if (!sameView()) return;
+    if (!list.some(song => song?.id === songId)) throw new Error("Song missing");
+    const songs = list.map(song => song?.id === songId ? {...song, lyrics:draft} : song);
+    const saved = await boundedQuery(table, "PATCH", {songs}, filter, 18000);
+    if (saved !== true && !Array.isArray(saved)) throw new Error("Lyrics write failed");
+    cacheInvalidate(table); delete _entityCache[(ctx === "student" ? "st_" : "en_") + owner];
+    const verified = await boundedQuery(table, "GET", null, "select=id,songs&" + filter);
+    const readback = verified?.[0]?.id === owner && Array.isArray(verified[0].songs) && verified[0].songs.find(song => song?.id === songId);
+    if (!readback || readback.lyrics !== draft) throw new Error("Lyrics write not verified");
+    if (sameView()) {
+      el.innerHTML = draft; el.style.pointerEvents = "none";
+      button.textContent = "✏️ Редактировать"; showInd("lyrics-saved");
+    }
+  } catch (error) {
+    console.error(error);
+    if (sameView()) {
+      el.contentEditable = "true"; el.style.pointerEvents = "auto";
+      button.textContent = "💾 Сохранить";
+      toast("Не удалось подтвердить сохранение. Текст остался в редакторе.");
+    }
+  } finally { if (lyricsView === view) button.disabled = false; }
 }
 async function delSongFile(type, idx) {
   const res = await getSE(); if (!res) return;
