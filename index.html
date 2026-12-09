@@ -259,6 +259,10 @@ footer span{color:var(--indigo-light);}
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 .video-embed-wrap{position:relative;width:100%;padding-bottom:56.25%;border-radius:var(--radius);overflow:hidden;background:#000;margin-bottom:.6rem;}
+.song-original-external{color:var(--indigo-light);font-size:.82rem;display:inline-block}
+.song-original-form{margin-top:1rem}
+.song-original-form-row{display:flex;flex-wrap:wrap;gap:.5rem}
+.song-original-form-row input{min-width:0;flex:1 1 12rem}
 .video-embed-wrap iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:none;}
 .video-link-item{background:rgba(61,59,142,0.06);border:1px solid var(--border);border-radius:var(--radius);padding:.85rem 1rem;margin-bottom:.7rem;}
 .video-link-hdr{display:flex;align-items:center;gap:.55rem;margin-bottom:.6rem;}
@@ -813,14 +817,14 @@ a.contact-card:hover{border-color:var(--border-hover);transform:translateY(-2px)
           </div>
         </div>
         <div id="orig-empty" style="color:var(--text-dim);font-size:.8rem">Оригинал не загружен</div>
-        <div style="margin-top:1rem">
-          <label class="form-label">Ссылка (YouTube и др.)</label>
-          <div style="display:flex;gap:.5rem">
-            <input class="form-input" id="song-link-inp" type="url" placeholder="https://youtube.com/...">
-            <button class="btn btn-primary btn-sm" id="song-link-save" onclick="saveSongLink()" style="display:none">OK</button>
+        <div id="song-link-disp" style="margin-top:.65rem"></div>
+        <form class="song-original-form" id="song-link-form" onsubmit="event.preventDefault(); saveSongLink()" hidden>
+          <label class="form-label" for="song-link-inp">Ссылка на видео (YouTube, VK, RUTUBE, Vimeo)</label>
+          <div class="song-original-form-row">
+            <input class="form-input" id="song-link-inp" type="url" placeholder="https://…" maxlength="4096">
+            <button type="submit" class="btn btn-primary btn-sm" id="song-link-save">Сохранить</button>
           </div>
-          <div id="song-link-disp" style="margin-top:.5rem"></div>
-        </div>
+        </form>
       </div>
     </div>
     <div class="tab-p" id="tab-minus">
@@ -1010,7 +1014,7 @@ const ADM_L = "admin", ADM_P = "vivace2024";
 let CU = null, curSt = null, curEn = null, curSng = null, curSngCtx = null, prevSngPage = null;
 let pendAfImg = null, pendNewsImg = null, addSngCtx = null;
 
-function sp(id) { document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); }
+function sp(id) { if (id !== "page-song") renderSongOriginalLink(false); document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); }
 function load(v) { document.getElementById("loading-ov").style.display = v ? "flex" : "none"; }
 function openM(id) { document.getElementById(id).classList.add("open"); }
 function closeM(id) { document.getElementById(id).classList.remove("open"); }
@@ -1022,6 +1026,7 @@ function switchTab(n, b) {
   document.querySelectorAll(".tab-p").forEach(x => x.classList.remove("act"));
   if (b) b.classList.add("act"); else document.querySelector(".tab-row .tab-btn").classList.add("act");
   document.getElementById("tab-" + n).classList.add("act");
+  renderSongOriginalLink(n === "original");
 }
 function insertPhotoTheory(event, id) {
   const f = event.target.files[0]; if (!f) return;
@@ -1696,14 +1701,15 @@ async function openSong(songId, ctx) {
   lyricsEdit.textContent = "✏️ Редактировать";
   lyricsEdit.style.display = canEditSongLyrics(ctx, ent.id) ? "inline-block" : "none";
   document.getElementById("lyrics-saved").classList.remove("show");
+  songOriginalUrl = songOriginalHttpUrl(song.originalLink);
   const origFiles = song.originals || (song.original ? [song.original] : []);
   renderSongFiles("orig-player", origFiles, "orig-empty", "original");
   document.getElementById("orig-dl").innerHTML = "";
   document.getElementById("orig-upload").style.display = isA ? "block" : "none";
   document.getElementById("orig-inp").value = "";
-  document.getElementById("song-link-inp").value = song.originalLink || "";
-  document.getElementById("song-link-save").style.display = isA ? "inline-block" : "none";
-  document.getElementById("song-link-disp").innerHTML = song.originalLink ? `<a href="${song.originalLink}" target="_blank" style="color:var(--indigo-light);font-size:.8rem">🔗 Открыть ссылку</a>` : "";
+  document.getElementById("song-link-inp").value = songOriginalUrl?.href || "";
+  document.getElementById("song-link-save").disabled = false;
+  document.getElementById("song-link-form").hidden = !isA;
   const minusFiles = song.minuss || (song.minus ? [song.minus] : []);
   renderSongFiles("minus-player", minusFiles, "minus-empty", "minus");
   document.getElementById("minus-dl").innerHTML = "";
@@ -1733,7 +1739,11 @@ function renderSongPlayer(pid, file, emptyId) {
 }
 function renderSongFiles(pid, files, emptyId, type) {
   const el = document.getElementById(pid), em = document.getElementById(emptyId);
-  if (!files || !files.length) { el.innerHTML = ""; if (em) em.style.display = "block"; return; }
+  if (!files || !files.length) {
+    el.innerHTML = "";
+    if (em) em.style.display = type === "original" && songOriginalUrl ? "none" : "block";
+    return;
+  }
   if (em) em.style.display = "none";
   el.innerHTML = files.map((f, i) => `
     <div class="media-item" style="margin-bottom:.6rem">
@@ -1788,14 +1798,127 @@ async function handleSongFile(event, type) {
   }
   event.target.value = "";
 }
+function songOriginalHttpUrl(value) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw || raw.length > 4096) return null;
+  try {
+    const url = new URL(raw);
+    return /^(https?:)$/.test(url.protocol) && !url.username && !url.password ? url : null;
+  } catch (_) { return null; }
+}
+
+function songOriginalEmbed(url) {
+  if (!url || url.port) return null;
+  const host = url.hostname.replace(/^www\./, "");
+  const path = url.pathname;
+  const qs = url.searchParams;
+  const part = path.split("/").filter(Boolean);
+  const number = value => /^\d{1,8}$/.test(value || "") ? value : "";
+  const token = value => /^[a-zA-Z0-9_-]{1,128}$/.test(value || "") ? value : "";
+  const add = (query, key, value) => { if (value) query.set(key, value); };
+  if (["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "youtu.be"].includes(host)) {
+    const id = host === "youtu.be" ? part[0] : path === "/watch" ? qs.get("v") : ["embed","shorts","live","v"].includes(part[0]) ? part[1] : "";
+    if (!/^[\w-]{11}$/.test(id || "")) return null;
+    const out = new URL("https://www.youtube-nocookie.com/embed/" + id);
+    const start = qs.get("start") || qs.get("t") || url.hash.match(/^#t=(.*)$/)?.[1];
+    let seconds = Number(number(start?.replace(/s$/, ""))) || 0;
+    const duration = start?.match(/^(?:(\d{1,4})h)?(?:(\d{1,4})m)?(?:(\d{1,4})s)?$/);
+    if (!seconds && duration) seconds = (+duration[1] || 0) * 3600 + (+duration[2] || 0) * 60 + (+duration[3] || 0);
+    if (seconds) out.searchParams.set("start", String(seconds));
+    return {name:"YouTube", url:out.href};
+  }
+  if (host === "rutube.ru" || host === "m.rutube.ru") {
+    const match = path.match(/^\/(?:video\/(?:private\/)?|play\/embed\/|shorts\/)([a-f\d]{32})\/?$/i);
+    if (!match) return null;
+    const out = new URL("https://rutube.ru/play/embed/" + match[1] + "/");
+    add(out.searchParams, "p", token(qs.get("p")));
+    add(out.searchParams, "t", number(qs.get("t")));
+    return {name:"RUTUBE", url:out.href};
+  }
+  if (["vk.com","m.vk.com","vk.ru","m.vk.ru","vkvideo.ru","m.vkvideo.ru"].includes(host)) {
+    let ids = (path.match(/^\/(?:video|clip)(-?\d{1,20})_(\d{1,20})\/?$/) ||
+      qs.get("z")?.match(/^(?:video|clip)(-?\d{1,20})_(\d{1,20})(?:\/|$)/))?.slice(1);
+    if (!ids && path === "/video_ext.php" && /^-?\d{1,20}$/.test(qs.get("oid") || "") && /^\d{1,20}$/.test(qs.get("id") || "")) ids = [qs.get("oid"), qs.get("id")];
+    if (!ids) return null;
+    const base = path === "/video_ext.php" && (host === "vk.com" || host === "vk.ru") ? host : "vkvideo.ru";
+    const out = new URL("https://" + base + "/video_ext.php");
+    out.searchParams.set("oid", ids[0]); out.searchParams.set("id", ids[1]);
+    add(out.searchParams,"hash",token(qs.get("hash")));
+    out.searchParams.set("hd","2");
+    return {name:"VK Видео",url:out.href};
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const match = path.match(host === "vimeo.com" ? /^\/(?:channels\/[\w-]+\/)?(\d{1,12})(?:\/([a-z\d]+))?\/?$/i : /^\/video\/(\d{1,12})\/?$/);
+    if (!match) return null;
+    const out = new URL("https://player.vimeo.com/video/" + match[1]);
+    add(out.searchParams,"h",token(qs.get("h") || match[2]));
+    return {name:"Vimeo",url:out.href};
+  }
+  return null;
+}
+
+let songOriginalUrl = null;
+function renderSongOriginalLink(active) {
+  const container = document.getElementById("song-link-disp");
+  container.replaceChildren();
+  if (!songOriginalUrl) return;
+  const player = songOriginalEmbed(songOriginalUrl);
+  if (player && active) {
+    const wrap = document.createElement("div");
+    wrap.className = "video-embed-wrap";
+    const frame = document.createElement("iframe");
+    frame.title = "Оригинал песни · " + player.name;
+    frame.src = player.url;
+    frame.loading = "lazy";
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    frame.allowFullscreen = true;
+    wrap.append(frame); container.append(wrap);
+  }
+  const link = document.createElement("a");
+  link.className = "song-original-external";
+  link.href = songOriginalUrl.href;
+  link.target = "_blank"; link.rel = "noopener noreferrer";
+  link.textContent = player ? "↗ Открыть в " + player.name : "↗ Открыть видео по ссылке";
+  container.append(link);
+}
+
 async function saveSongLink() {
-  const res = await getSE(); if (!res) return;
-  const {ent, table, fid} = res; const songs = Array.isArray(ent.songs) ? [...ent.songs] : [];
-  const si = songs.findIndex(s => s.id === curSng); if (si < 0) return;
-  const v = document.getElementById("song-link-inp").value.trim();
-  songs[si].originalLink = v; load(true); await dbPatch(table, "id=eq." + fid, {songs}); load(false);
-  document.getElementById("song-link-disp").innerHTML = v ? `<a href="${v}" target="_blank" style="color:var(--indigo-light);font-size:.8rem">🔗 Открыть ссылку</a>` : "";
-  toast("Ссылка сохранена");
+  const button = document.getElementById("song-link-save");
+  if (CU !== "admin" || button.disabled || !curSng) return;
+  const input = document.getElementById("song-link-inp"), raw = input.value.trim(), url = songOriginalHttpUrl(raw);
+  if (raw && !url) { toast("Вставьте полную ссылку, начинающуюся с https://"); return; }
+  const value = url?.href || "";
+  const ctx = curSngCtx, id = ctx === "student" ? curSt : curEn, songId = curSng, view = lyricsView;
+  if (!id) return;
+  const table = ctx === "student" ? "students" : "ensembles", filter = "id=eq." + encodeURIComponent(id);
+  const sameSong = () => CU === "admin" && view === lyricsView && curSng === songId
+    && curSngCtx === ctx && (ctx === "student" ? curSt : curEn) === id
+    && document.getElementById("page-song").classList.contains("active");
+  button.disabled = true;
+  try {
+    const rows = await boundedQuery(table, "GET", null, "select=id,songs&" + filter);
+    if (!sameSong()) return;
+    if (rows?.[0]?.id !== id || !Array.isArray(rows[0].songs)) throw new Error("Missing repertoire");
+    const songs = rows[0].songs.map(song => song?.id === songId ? {...song, originalLink:value} : song);
+    if (!songs.some(song => song?.id === songId)) throw new Error("Song missing");
+    const saved = await boundedQuery(table, "PATCH", {songs}, filter, 18000);
+    if (saved !== true && !Array.isArray(saved)) throw new Error("Link write failed");
+    cacheInvalidate(table); delete _entityCache[(ctx === "student" ? "st_" : "en_") + id];
+    const verified = await boundedQuery(table, "GET", null, "select=id,songs&" + filter);
+    const found = verified?.[0]?.id === id && Array.isArray(verified[0].songs) && verified[0].songs.find(song => song?.id === songId);
+    if (!found || found.originalLink !== value) throw new Error("Link save not verified");
+    if (sameSong()) {
+      songOriginalUrl = url;
+      renderSongOriginalLink(document.getElementById("tab-original").classList.contains("act"));
+      const hasFile = document.getElementById("orig-player").childElementCount > 0;
+      document.getElementById("orig-empty").style.display = url || hasFile ? "none" : "block";
+      toast(value ? "Ссылка сохранена" : "Ссылка удалена");
+    }
+  } catch (error) {
+    console.error(error);
+    if (sameSong()) toast("Не удалось подтвердить сохранение ссылки. Попробуйте ещё раз.");
+  } finally { if (lyricsView === view) button.disabled = false; }
 }
 async function saveNotesText() {
   const res = await getSE(); if (!res) return;
