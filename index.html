@@ -3597,7 +3597,8 @@ async function loadVocalBytes(url,signal) {
       if(total>max){await reader.cancel();throw err("Для обработки выбери аудио до 35 МБ.");}
       chunks.push(value);
     }
-  } finally {reader.releaseLock();}
+  } catch(e) {throw e.help?e:err("Аудиозапись не загрузилась целиком (V1). Проверь интернет и запусти обработку снова.");}
+  finally {reader.releaseLock();}
   return new Blob(chunks).arrayBuffer();
 }
 function pickVocalFile(input) {
@@ -3681,6 +3682,42 @@ async function loadVocalSongs(){
   }finally{updateVocalSave();}
 }
 function cancelVocalJob(){vocalState.cancel?.();}
+function waitForVocalWorker(worker,signal) {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>finish(reject,Error("Worker start timed out")),12000);
+    function finish(done,value){clearTimeout(timer);signal.removeEventListener("abort",cancel);worker.onmessage=null;worker.onerror=null;done(value);}
+    const cancel=()=>finish(reject,Error("Cancelled"));
+    worker.onerror=({message})=>finish(reject,Error(message||"Worker boot failure"));
+    worker.onmessage=({data})=>{if(data?.boot)finish(resolve,worker);};
+    signal.addEventListener("abort",cancel,{once:true});
+    if(signal.aborted)cancel();
+  });
+}
+async function openVocalWorker(root,signal) {
+  const script=new URL("runner-v3.js",root);let node,blobUrl;
+  try {
+    node=new Worker(script);
+    await waitForVocalWorker(node,signal);
+    return {worker:node,blobUrl:null};
+  } catch(_) {
+    node?.terminate();
+    if(signal.aborted)throw Error("Cancelled");
+  }
+  try{
+    const response=await fetch(script,{credentials:"same-origin",cache:"reload",signal});
+    if(!response.ok)throw Error("Worker HTTP "+response.status);
+    const source=await response.text();
+    if(!source.includes("fastSeparation"))throw Error("Invalid worker asset");
+    blobUrl=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
+    node=new Worker(blobUrl);
+    await waitForVocalWorker(node,signal);
+    return {worker:node,blobUrl};
+  }catch(e){
+    node?.terminate();
+    if(blobUrl)URL.revokeObjectURL(blobUrl);
+    throw Object.assign(e,{code:"V2"});
+  }
+}
 async function separateVocalFile(snippet=false) {
   if(CU!=="admin"||!vocalState.source||vocalState.busy||vocalState.saving)return;
   resetVocalResults();
@@ -3721,21 +3758,19 @@ async function separateVocalFile(snippet=false) {
     if(decoded.numberOfChannels>2)throw Object.assign(Error(),{help:"Выбери моно- или стереозапись."});
     status.textContent="Загружаю модель. В первый раз это может занять время…";
     const root=new URL("vocal-assets/",location.href);
-    const runner=await fetch(new URL("runner.js?v=fast2",root),{credentials:"same-origin",signal:abort.signal});
-    if(!runner.ok)throw Error("Worker not available");
+    const started=await openVocalWorker(root,abort.signal);
+    worker=started.worker;workerUrl=started.blobUrl;
     if(!match())return;
-    workerUrl=URL.createObjectURL(new Blob([await runner.text()],{type:"text/javascript"}));
-    worker=new Worker(workerUrl);
     const length=snippet?Math.min(decoded.length,441000):decoded.length;
     const channels=[0,Math.min(1,decoded.numberOfChannels-1)].map(i=>new Float32Array(decoded.getChannelData(i).subarray(0,length)));
     const outputs=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(Error("Processing timed out")),25*60*1000);
       const settle=(fn,arg)=>{clearTimeout(timer);fn(arg);};
       failWorker=err=>settle(reject,err);
-      worker.onerror=({message})=>settle(reject,Error(message||"Worker failed"));
+      worker.onerror=({message})=>settle(reject,Object.assign(Error(message||"Worker failed"),{code:"V4"}));
       worker.onmessage=({data})=>{
         if(!match())return settle(reject,Error("Cancelled"));
-        if(data.error)return settle(reject,Error(data.error));
+        if(data.error)return settle(reject,Object.assign(Error(data.error),{code:data.code}));
         if(data.outputs)return settle(resolve,data.outputs);
         if(data.text){status.textContent=data.text;progressTime=Date.now();}
         if(Number.isFinite(data.progress)){
@@ -3756,7 +3791,16 @@ async function separateVocalFile(snippet=false) {
     if(!vocalState.targets.size)await loadVocalOwners();
     updateVocalSave();
   } catch(e) {
-    if(match())status.textContent=e.help || (e.message==="No progress"?"Обработка остановлена: долго не было прогресса. Попробуй короткий фрагмент.":null) || "Обработка не запустилась. Попробуй ещё раз в актуальном Chrome или Edge на компьютере.";
+    if(match()){
+      const reasons={
+        V2:"Не удалось запустить обработку в браузере (V2). Проверь интернет, затем попробуй ещё раз.",
+        V3:"Не удалось загрузить модель (V3). Попробуй ещё раз: загруженные части не потеряются.",
+        V4:"Браузер не смог обработать запись (V4). Попробуй «Проба: первые 10 с».",
+        V5:"Обработка остановлена: долго не было прогресса (V5)."
+      };
+      const code=e.message==="No progress"||e.message==="Processing timed out"?"V5":e.code||"V4";
+      status.textContent=e.help||reasons[code]||reasons.V4;
+    }
     console.warn("Vivace vocal separation:",e.message);
   } finally{
     clearInterval(timer);vocalState.cancel=null;
