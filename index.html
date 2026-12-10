@@ -2737,7 +2737,7 @@ async function delSong(sid, ctx) {
   load(false); toast("Удалено");
 }
 
-async function uploadToStorage(file, progressId) {
+async function uploadToStorage(file, progressId, options={}) {
   const ext = file.name.split(".").pop().toLowerCase();
   const shortName = file.name.length > 28 ? file.name.slice(0,26) + "..." : file.name;
   const isAudio = file.type.startsWith("audio") || ["mp3","wav","m4a","ogg","flac","aac","wma"].includes(ext);
@@ -2789,29 +2789,42 @@ async function uploadToStorage(file, progressId) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("upload_preset", "vivace_unsigned");
-    const uploadUrl = "https://api.cloudinary.com/v1_1/dgfjaegpd/raw/upload";
+    // Generated audio and large WAVs need Cloudinary's audio/video upload route.
+    // Keep the existing route for other uploads.
+    const resourceType = options.vocalMinus || (ext === "wav" && file.size > 10 * 1000 * 1000) ? "video" : "raw";
+    const uploadUrl = "https://api.cloudinary.com/v1_1/dgfjaegpd/" + resourceType + "/upload";
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", uploadUrl);
+      if(options.vocalMinus)xhr.timeout=240000;
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
           const pct = Math.round((e.loaded / e.total) * 100);
+          options.onProgress?.(pct);
           if (progFill) progFill.style.width = pct + "%";
           if (progPct)  progPct.textContent = pct + "%";
           if (miniFill) miniFill.style.width = pct + "%";
           if (miniPct)  miniPct.textContent = pct + "%";
         }
       };
+      const failed=(status,msg)=>{
+        options.onFailure?.(status);
+        resolve(onError(msg));
+      };
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
-          const data = JSON.parse(xhr.responseText);
-          resolve(onDone(data.secure_url));
+          let url;
+          try{url=JSON.parse(xhr.responseText)?.secure_url;}catch(_){}
+          if(typeof url==="string"&&url.startsWith("https://"))resolve(onDone(url));
+          else failed("response","Хранилище не вернуло ссылку на аудио.");
         } else {
           console.error("Cloudinary error:", xhr.status, xhr.responseText);
-          resolve(onError("Ошибка загрузки аудио."));
+          failed(xhr.status,"Ошибка загрузки аудио.");
         }
       };
-      xhr.onerror = () => resolve(onError("Ошибка соединения."));
+      xhr.onerror = () => failed("network","Ошибка соединения.");
+      xhr.ontimeout = () => failed("timeout","Загрузка не завершилась вовремя.");
+      xhr.onabort = () => failed("network","Загрузка прервана.");
       xhr.send(formData);
     });
   }
@@ -3821,18 +3834,34 @@ async function saveVocalMinus(){
   if(record?.verified)return;
   vocalState.saving=true;updateVocalSave();
   for(const id of ["to","song","run","file","mode"])vocalEl(id).disabled=true;
-  status.textContent="Сохраняю дорожку в выбранную песню…";
+  status.textContent="Проверяю выбранную песню…";
+  let stage="song";
   try{
+    // Do not upload if the selected destination no longer exists.
+    const initial=await songCopyRead(target.table,target.id);
+    if(CU!=="admin")return;
+    if(!initial?.[0]?.songs?.some(s=>s.id===songId))throw Error("Song missing");
     if(!record){
-      const blob=await (await fetch(output)).blob();
+      stage="upload";
+      const response=await fetch(output);
+      if(!response.ok)throw Error("Output unavailable");
+      const blob=await response.blob();
       if(CU!=="admin")return;
       const name=minusVocalFilename();
-      const url=await uploadToStorage(new File([blob],name,{type:"audio/wav"}),"song");
+      let uploadStatus="";
+      status.textContent="Загружаю готовый минус…";
+      const url=await uploadToStorage(new File([blob],name,{type:"audio/wav"}),"song",{
+        vocalMinus:true,
+        onProgress:pct=>{if(CU==="admin")status.textContent="Загружаю готовый минус: "+pct+"%";},
+        onFailure:code=>{uploadStatus=code;}
+      });
       if(CU!=="admin")return;
-      if(!url)throw Error("Upload failed");
+      if(!url)throw Object.assign(Error("Upload failed"),{uploadStatus});
       record={file:{url,name,type:"audio"},verified:false};
       vocalState.assigned.set(key,record);
     }
+    stage="attach";
+    status.textContent="Добавляю дорожку в репертуар…";
     const rows=await songCopyRead(target.table,target.id);
     if(CU!=="admin")return;
     const songs=Array.isArray(rows?.[0]?.songs)?rows[0].songs:null;
@@ -3850,7 +3879,14 @@ async function saveVocalMinus(){
     cacheInvalidate(target.table);
     vocalState.saved={target,songId};
     status.textContent="Минус добавлен: "+target.name+" · "+confirmed.name+". Остальные дорожки не изменились.";
-  }catch(_){status.textContent="Не удалось подтвердить сохранение. Попробуй ещё раз: повтор не создаст копию.";}
+  }catch(e){
+    if(CU==="admin") {
+      const http=Number.isInteger(e?.uploadStatus)&&e.uploadStatus>=400&&e.uploadStatus<600?" "+e.uploadStatus:"";
+      if(stage==="upload")status.textContent="Не удалось загрузить готовый минус (V6"+http+"). Повтори сохранение или скачай WAV.";
+      else if(stage==="attach")status.textContent="Файл загружен, но не удалось подтвердить добавление в песню (V7). Можно повторить без загрузки файла.";
+      else status.textContent="Не удалось открыть выбранную песню для сохранения (V7). Проверь выбор и попробуй снова.";
+    }
+  }
   finally{
     vocalState.saving=false;
     for(const id of ["to","song","run","file","mode"])vocalEl(id).disabled=false;
