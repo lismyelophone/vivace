@@ -3707,7 +3707,7 @@ function waitForVocalWorker(worker,signal) {
   });
 }
 async function openVocalWorker(root,signal) {
-  const script=new URL("runner-v3.js",root);let node,blobUrl;
+  const script=new URL("runner-v4.js",root);let node,blobUrl;
   try {
     node=new Worker(script);
     await waitForVocalWorker(node,signal);
@@ -3771,28 +3771,40 @@ async function separateVocalFile(snippet=false) {
     if(decoded.numberOfChannels>2)throw Object.assign(Error(),{help:"Выбери моно- или стереозапись."});
     status.textContent="Загружаю модель. В первый раз это может занять время…";
     const root=new URL("vocal-assets/",location.href);
-    const started=await openVocalWorker(root,abort.signal);
-    worker=started.worker;workerUrl=started.blobUrl;
-    if(!match())return;
     const length=snippet?Math.min(decoded.length,441000):decoded.length;
-    const channels=[0,Math.min(1,decoded.numberOfChannels-1)].map(i=>new Float32Array(decoded.getChannelData(i).subarray(0,length)));
-    const outputs=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(Error("Processing timed out")),25*60*1000);
-      const settle=(fn,arg)=>{clearTimeout(timer);fn(arg);};
-      failWorker=err=>settle(reject,err);
-      worker.onerror=({message})=>settle(reject,Object.assign(Error(message||"Worker failed"),{code:"V4"}));
-      worker.onmessage=({data})=>{
-        if(!match())return settle(reject,Error("Cancelled"));
-        if(data.error)return settle(reject,Object.assign(Error(data.error),{code:data.code}));
-        if(data.outputs)return settle(resolve,data.outputs);
-        if(data.text){status.textContent=data.text;progressTime=Date.now();}
-        if(Number.isFinite(data.progress)){
-          if(!computeStarted)computeStarted=Date.now();
-          latestFraction=data.progress;bar.value=data.progress;
-        }
-      };
-      worker.postMessage({channels,root:root.href,keepBacking},channels.map(ch=>ch.buffer));
-    });
+    async function runMode(legacy=false){
+      const started=await openVocalWorker(root,abort.signal);
+      worker=started.worker;workerUrl=started.blobUrl;
+      if(!match())throw Error("Cancelled");
+      const channels=[0,Math.min(1,decoded.numberOfChannels-1)].map(i=>new Float32Array(decoded.getChannelData(i).subarray(0,length)));
+      return new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(Error("Processing timed out")),25*60*1000);
+        const settle=(fn,arg)=>{clearTimeout(timeout);fn(arg);};
+        failWorker=err=>settle(reject,err);
+        worker.onerror=({message})=>settle(reject,Object.assign(Error(message||"Worker failed"),{code:"V4"}));
+        worker.onmessage=({data})=>{
+          if(!match())return settle(reject,Error("Cancelled"));
+          if(data.error)return settle(reject,Object.assign(Error(data.error),{code:data.code}));
+          if(data.outputs)return settle(resolve,data.outputs);
+          if(data.text){status.textContent=data.text;progressTime=Date.now();}
+          if(Number.isFinite(data.progress)){
+            if(!computeStarted)computeStarted=Date.now();
+            latestFraction=data.progress;bar.value=data.progress;
+          }
+        };
+        worker.postMessage({channels,root:root.href,keepBacking,legacy},channels.map(ch=>ch.buffer));
+      });
+    }
+    let outputs;
+    try{outputs=await runMode();}
+    catch(error){
+      if(!match()||keepBacking||error.code!=="V4")throw error;
+      worker?.terminate();worker=null;failWorker=null;
+      if(workerUrl)URL.revokeObjectURL(workerUrl);workerUrl=null;
+      status.textContent="Пробую способ для старых браузеров…";
+      computeStarted=0;latestFraction=0;progressTime=Date.now();bar.removeAttribute("value");
+      outputs=await runMode(true);
+    }
     if(!match())return;
     if(outputs.length!==2||!outputs.every(x=>x instanceof Blob&&x.size>44))throw Error("Missing audio output");
     vocalState.outputs=outputs.map(o=>URL.createObjectURL(o));
@@ -3808,7 +3820,7 @@ async function separateVocalFile(snippet=false) {
       const reasons={
         V2:"Не удалось запустить обработку в браузере (V2). Проверь интернет, затем попробуй ещё раз.",
         V3:"Не удалось загрузить модель (V3). Попробуй ещё раз: загруженные части не потеряются.",
-        V4:"Браузер не смог обработать запись (V4). Попробуй «Проба: первые 10 с».",
+        V4:"Браузер не смог обработать запись (V4). Попробуй «Весь вокал» или «Проба: первые 10 с».",
         V5:"Обработка остановлена: долго не было прогресса (V5)."
       };
       const code=e.message==="No progress"||e.message==="Processing timed out"?"V5":e.code||"V4";
