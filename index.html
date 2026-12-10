@@ -759,6 +759,12 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
   function vViewDisconnected(){return docked&&!docked.item.isConnected;}
 })();
 </script>
+<style>
+.vocal-original-action{flex:0 0 auto;min-height:38px;border:1px solid var(--border,#5a5370);border-radius:8px;background:var(--surface2,#262136);color:var(--text);padding:.3rem .6rem;font:inherit;font-size:.82rem;cursor:pointer}
+.vocal-original-action:focus-visible{outline:2px solid #d5c9ff;outline-offset:2px}
+#orig-player .media-hdr:has(.vocal-original-action){flex-wrap:wrap}
+#orig-player .media-hdr:has(.vocal-original-action) .media-name{min-width:7rem}
+</style>
 </head>
 <body>
 <div class="loading-ov" id="loading-ov" style="display:none"><div class="spinner"></div><p>Загрузка...</p></div>
@@ -2249,6 +2255,7 @@ function renderSongFiles(pid, files, emptyId, type) {
       </div>
       ${f.type==="video" ? `<video controls playsinline src="${f.url}" style="width:100%;max-height:200px;border-radius:6px"></video>` : `<audio controls src="${f.url}" style="width:100%;height:34px"></audio>`}
     </div>`).join("");
+  if(type==="original" && CU==="admin") addVocalOriginalActions(el,files);
   window.VivaceMini?.changed();
   if (type === "minus") window.VivaceMinusPitch?.render(el);
 }
@@ -3485,7 +3492,7 @@ async function openEnFast(id) {
 }
 
 const vocalEl = id => document.getElementById("vocal-tool-" + id);
-const vocalState = {source:null, name:"", outputs:null, job:0, request:0, busy:false, saving:false, saved:null, target:null, snippet:false, cancel:null, targets:new Map(), assigned:new Map()};
+const vocalState = {source:null, ownsSource:false, fromOriginal:null, name:"", outputs:null, job:0, request:0, busy:false, saving:false, saved:null, target:null, snippet:false, cancel:null, targets:new Map(), assigned:new Map()};
 function closeVocalTool(){
   for(const a of document.querySelectorAll('#page-vocal-tool audio'))a.pause();
   backInner();
@@ -3507,15 +3514,91 @@ function resetVocalResults(){
   for(const id of ["after","voice"]){const a=vocalEl(id);a.pause();a.removeAttribute("src");a.load();}
   vocalEl("save-status").textContent="";
 }
-function setVocalFile(file,name) {
-  if(CU!=="admin" || vocalState.busy || vocalState.saving)return;
+function setVocalSource(url,name,ownsSource=false,fromOriginal=null) {
+  if(CU!=="admin" || vocalState.busy || vocalState.saving)return false;
   ++vocalState.job;
   resetVocalResults();
-  if(vocalState.source) URL.revokeObjectURL(vocalState.source);
-  vocalState.source=URL.createObjectURL(file);vocalState.name=name;
-  vocalEl("before").src=vocalState.source;vocalEl("before").hidden=false;
+  if(vocalState.source && vocalState.ownsSource)URL.revokeObjectURL(vocalState.source);
+  vocalState.source=url;vocalState.ownsSource=ownsSource;vocalState.name=name;
+  vocalState.fromOriginal=fromOriginal;
+  vocalEl("before").src=url;vocalEl("before").hidden=false;
   vocalEl("run").disabled=false;vocalEl("snippet").disabled=false;
-  vocalEl("status").textContent="Файл выбран. Можно прослушать исходную запись.";
+  vocalEl("status").textContent=fromOriginal?"Оригинал выбран из песни.":"Файл выбран. Можно прослушать исходную запись.";
+  return true;
+}
+function setVocalFile(file,name) {
+  if(CU!=="admin" || vocalState.busy || vocalState.saving)return;
+  setVocalSource(URL.createObjectURL(file),name,true);
+}
+function vocalOriginalSource(raw) {
+  if(typeof raw!=="string"||!raw.trim())return null;
+  try {
+    const u=new URL(String(raw||""),location.href);
+    if(u.username||u.password)return null;
+    if(u.protocol==="https:" || (u.protocol==="http:" && u.origin===location.origin) ||
+       (u.protocol==="blob:" && u.origin===location.origin))return u;
+  } catch(_) {}
+  return null;
+}
+function addVocalOriginalActions(list,files){
+  for(const [i,row] of [...list.children].entries()){
+    const item=files[i], download=row.querySelector(".media-hdr .btn-dl");
+    if(!item||item.type==="video"||!download||!row.querySelector("audio")||!vocalOriginalSource(item.url))continue;
+    const b=document.createElement("button");b.type="button";b.className="vocal-original-action";
+    b.textContent="Убрать голос";
+    b.addEventListener("click",()=>void openVocalFromOriginal(item));
+    download.after(b);
+  }
+}
+async function openVocalFromOriginal(item) {
+  if(CU!=="admin"||item?.type==="video"||!curSng||
+      !document.querySelector("#page-song.active #tab-original.act"))return;
+  if(vocalState.busy||vocalState.saving){toast("Дождись завершения текущей обработки.");return;}
+  const ctx=curSngCtx,owner=ctx==="student"?curSt:ctx==="ensemble"?curEn:null;
+  if(!owner)return;
+  const src=vocalOriginalSource(item.url);
+  if(!src){toast("Эту аудиозапись не удалось открыть.");return;}
+  const target={key:(ctx==="student"?"students:":"ensembles:")+owner,song:curSng};
+  if(!setVocalSource(src.href,String(item.name||"Оригинал"),false,target))return;
+  ++vocalState.request;
+  vocalEl("file").value="";vocalEl("to").value="";
+  selectVocalPlaceholder(vocalEl("song"),"Выбери песню");vocalEl("song").disabled=true;
+  vocalEl("mode").value="all";
+  const opening=openVocalTool();
+  void separateVocalFile();
+  await opening;
+  if(CU!=="admin" || vocalState.fromOriginal!==target || vocalEl("to").value || !vocalState.targets.has(target.key))return;
+  vocalEl("to").value=target.key;
+  await loadVocalSongs();
+  if(CU!=="admin" || vocalState.fromOriginal!==target || vocalEl("to").value!==target.key || vocalEl("song").value)return;
+  const option=[...vocalEl("song").options].find(o=>o.value===target.song);
+  if(option)vocalEl("song").value=option.value;
+  updateVocalSave();
+}
+async function loadVocalBytes(url,signal) {
+  const err=(help)=>Object.assign(Error(help),{help});
+  let response;
+  try {response=await fetch(url,{credentials:"same-origin",signal});}
+  catch(_){throw err("Не удалось прочитать аудиозапись. Проверь интернет или выбери файл вручную.");}
+  if(!response.ok)throw err("Не удалось открыть аудиозапись.");
+  const max=35*1024*1024;
+  if(Number(response.headers.get("content-length"))>max)throw err("Для обработки выбери аудио до 35 МБ.");
+  if(!response.body){
+    const data=await response.arrayBuffer();
+    if(data.byteLength>max)throw err("Для обработки выбери аудио до 35 МБ.");
+    return data;
+  }
+  const reader=response.body.getReader(),chunks=[];let total=0;
+  try {
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>max){await reader.cancel();throw err("Для обработки выбери аудио до 35 МБ.");}
+      chunks.push(value);
+    }
+  } finally {reader.releaseLock();}
+  return new Blob(chunks).arrayBuffer();
 }
 function pickVocalFile(input) {
   const file=input.files?.[0];
@@ -3540,7 +3623,8 @@ function clearLiveVocalSession(){
   vocalState.request++;
   resetVocalResults();
   for(const a of document.querySelectorAll('#page-vocal-tool audio'))a.pause();
-  if(vocalState.source)URL.revokeObjectURL(vocalState.source);
+  if(vocalState.source && vocalState.ownsSource)URL.revokeObjectURL(vocalState.source);
+  vocalState.ownsSource=false;vocalState.fromOriginal=null;
   vocalState.source=null;vocalState.name="";vocalState.targets.clear();vocalState.target=null;
   vocalEl("file").value="";vocalEl("status").textContent="";
   selectVocalPlaceholder(vocalEl("to"),"Кому добавить");
@@ -3628,7 +3712,7 @@ async function separateVocalFile(snippet=false) {
   },1000);
   timeBox.textContent="Прошло 0 с.";
   try {
-    const data=await (await fetch(vocalState.source)).arrayBuffer();
+    const data=await loadVocalBytes(vocalState.source,abort.signal);
     let decoded;
     try{decoded=await new OfflineAudioContext(2,1,44100).decodeAudioData(data);}
     catch(_){throw Object.assign(Error(),{help:"Не удалось открыть аудио. Попробуй MP3 или WAV."});}
