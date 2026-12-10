@@ -1,0 +1,77 @@
+name: Prepare vocal processing assets
+on:
+  push:
+    branches: [vocal-assets-setup]
+    paths: ['.github/workflows/prepare-vocal-assets.yml']
+permissions:
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify public audio models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/vivace-audio"
+          mkdir -p "$work/assets"
+          cd "$work"
+          fetch() { curl --fail --location --silent --show-error --retry 4 --max-time 180 "$1" --output "$2"; }
+          fetch 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems/resolve/main/accompaniment.onnx' spl-i.onnx
+          fetch 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems/resolve/main/vocals.onnx' spl-v.onnx
+          fetch 'https://huggingface.co/AI4future/RVC/resolve/main/UVR_MDXNET_KARA_2.onnx' kara.onnx
+          sha256sum --check <<'HASHES'
+          671ace17acd3720674a2bc14de32ac6292453dec20d9eb0ba4255d4ad8e3d8c0  spl-i.onnx
+          bdc16ab6bf6117ddd4842c19e80e40e2be188fc555295064d424616b0224ac97  spl-v.onnx
+          bf32e15105a09c0f7dddd2b67346146334d6f3ecb399ed7638eba2ab07cbf5f4  kara.onnx
+          HASHES
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/pip" install --disable-pip-version-check 'onnx==1.23.2' 'numpy==2.3.5' 'protobuf==7.37.0' 'ml_dtypes==0.7.0' 'typing_extensions==4.16.0'
+          cat > half.py <<'PYTHON'
+          import os,sys,onnx,numpy as np
+          from onnx import numpy_helper,TensorProto,helper,checker
+          path=sys.argv[1]
+          m=onnx.load(path)
+          cast=[]; total=0; used={x for node in m.graph.node for x in node.input}
+          inputs={x.name for x in m.graph.input}
+          for i,t in enumerate(m.graph.initializer):
+           if t.data_type!=TensorProto.FLOAT or t.name in inputs or t.name not in used:continue
+           a=numpy_helper.to_array(t)
+           if a.size<256 or np.max(np.abs(a))>65504:continue
+           name=t.name
+           new=name+"__vivace_store_fp16"
+           m.graph.initializer[i].CopyFrom(numpy_helper.from_array(a.astype(np.float16),new))
+           cast.append(helper.make_node("Cast",[new],[name],name=f"vivace_unpack_{i}",to=TensorProto.FLOAT));total+=a.nbytes
+          nodes=list(m.graph.node)
+          del m.graph.node[:];m.graph.node.extend(cast+nodes)
+          checker.check_model(m)
+          onnx.save(m,sys.argv[2])
+          print(os.path.getsize(path),os.path.getsize(sys.argv[2]),len(cast),total)
+          PYTHON
+          for m in spl-i spl-v kara; do
+            "$work/venv/bin/python" half.py "$m.onnx" "$m-packed.onnx"
+          done
+          sha256sum --check <<'HASHES'
+          5541a34bc8ac0116a3f593d2f1d6b3e464733e19a90227e510c9e355f8d70c73  spl-i-packed.onnx
+          df4f8789ef6d3505d5db1da7119c515f21146514054db15b50da7a1ea0e7169c  spl-v-packed.onnx
+          2b06d7ffefb55040c784e74d3b6d14a75bb302db1d5b2b3f2ab568d9a34be086  kara-packed.onnx
+          HASHES
+          for m in spl-i spl-v kara; do
+            split -b 6M -d --additional-suffix=.bin "$m-packed.onnx" "assets/$m-"
+          done
+          fetch 'https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.29.0.tgz' ort.tgz
+          tar -xzOf ort.tgz package/dist/ort-wasm-simd-threaded.wasm > assets/ort-wasm-simd-threaded.wasm
+          (cd assets && printf '%s\n' 'ec8580a9d7b9476ceee52e10a7f94124e4dc71a019d666ed6d4726697c109a4d  ort-wasm-simd-threaded.wasm' | sha256sum --check)
+          repo="https://github.com/${GITHUB_REPOSITORY}.git"
+          git clone --quiet --single-branch --branch main "$repo" checkout
+          cd checkout
+          git fetch --quiet origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:vocal-assets/runner.js" > "$work/assets/runner.js"
+          mkdir -p vocal-assets
+          cp "$work"/assets/* vocal-assets/
+          git add -- vocal-assets
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Add local audio processing assets'
+          git -c credential.helper='!f() { echo username=x-access-token; echo password="$GH_TOKEN"; }; f' push origin HEAD:main
