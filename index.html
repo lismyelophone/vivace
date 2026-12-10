@@ -621,142 +621,178 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
 .vocal-line{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}.vocal-line details{max-width:100%}.vocal-block progress{width:100%;accent-color:var(--indigo-light,#b5a2ff)}
 </style>
 <style>
-#page-song .tab-p.vivace-parked:not(.act) {
+.tab-p.vivace-parked:not(.act), .vivace-song-hidden .tab-p.vivace-parked {
   display:block;position:absolute;inset:auto;width:0;height:0;overflow:visible;
   margin:0;padding:0;visibility:hidden;pointer-events:none;
 }
-#page-song .vivace-mini-shell {
+.vivace-mini-shell {
   position:fixed;inset:auto auto max(16px,env(safe-area-inset-bottom)) 16px;
   width:min(340px,calc(100vw - 32px));max-width:none;height:auto;
   padding:.55rem!important;margin:0!important;z-index:90;visibility:visible;pointer-events:auto;
   overflow:visible;box-sizing:border-box;border:1px solid var(--border,#5a5370);
   border-radius:12px;background:#1a1725;box-shadow:0 10px 24px #0007;color:#f5efff;
 }
-#page-song .vivace-mini-shell .media-hdr,
-#page-song .vivace-mini-shell .song-pitch {display:none!important}
-#page-song .vivace-mini-shell audio {display:block;width:100%!important;height:42px!important}
-#page-song .vivace-mini-shell video {display:block;width:100%!important;max-height:min(190px,32vh)!important;background:#000}
-#page-song .vivace-mini-shell iframe {display:block;position:static;width:100%;height:min(205px,38vh);min-height:145px;border:0;border-radius:6px}
+.vivace-mini-shell .media-hdr,
+.vivace-mini-shell .song-pitch {display:none!important}
+.vivace-mini-shell audio {display:block;width:100%!important;height:42px!important}
+.vivace-mini-shell video {display:block;width:100%!important;max-height:min(190px,32vh)!important;background:#000}
+.vivace-mini-shell iframe {display:block;position:static;width:100%;height:min(205px,38vh);min-height:145px;border:0;border-radius:6px}
 .vivace-mini-head{display:flex;align-items:center;gap:.45rem;margin:0 0 .4rem;min-height:36px}
 .vivace-mini-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.81rem}
 .vivace-mini-head button{color:inherit;background:#322849;border:1px solid #625477;border-radius:7px;min-height:38px;min-width:38px;padding:.3rem .55rem;font:inherit;font-size:.78rem;cursor:pointer}
 .vivace-mini-head button:focus-visible{outline:2px solid #d5c9ff;outline-offset:1px}
-#vivace-mini-spacer{display:none}
+/* The playing media stays attached, including embedded video. */
+.page.vivace-song-hidden{display:block;position:absolute;inset:0 auto auto 0;width:0;height:0;min-height:0;overflow:visible;pointer-events:none;visibility:hidden}
+.vivace-song-hidden .inner-page{padding:0;margin:0;width:0;height:0;min-height:0}
+.vivace-song-hidden :is(.inner-page,.tab-p,.block) > :not(.vivace-mini-shell):not(:has(.vivace-mini-shell)){display:none!important}
+.vivace-song-hidden .vivace-mini-shell > :not(audio):not(video):not(iframe):not(.vivace-mini-head){display:none!important}
+
 @media (max-width:700px) {
-  #page-song .vivace-mini-shell {
+  .vivace-mini-shell {
     inset:calc(var(--vivace-mini-nav,64px) + 6px) max(10px,env(safe-area-inset-right)) auto max(10px,env(safe-area-inset-left));
     width:auto;
   }
-  #page-song.vivace-mini-open #vivace-mini-spacer{display:block;height:calc(var(--vivace-mini-height,0px) + 8px)}
+  body.vivace-mini-open .page.active::before{content:"";display:block;height:calc(var(--vivace-mini-height,0px) + 8px)}
 }
 </style>
 <script>
 (() => {
   const songPage=()=>document.getElementById("page-song");
-  const frame=()=>document.querySelector("#song-link-disp iframe");
-  let activeTab="lyrics",focusedMedia=null,offeredEmbed=null,embedQuiet=null;
-  let docked=null,head=null,watch=null,running=false;
-  function locationInfo(){
+  const frame=()=>songPage()?.querySelector("#song-link-disp iframe");
+  let template, current, retired, focus, docked, watch, tab="lyrics", away=true, returning=false;
+  const same=(a,b)=>a&&b&&a.user===b.user&&a.ctx===b.ctx&&a.owner===b.owner&&a.id===b.id;
+  const allowed=s=>s&&s.user===vivaceViewUser()&&vivaceCanOpenView(s.ctx,s.owner);
+  const position=()=>{
     if(!docked)return;
-    const nav=document.querySelector("body > header")||document.querySelector("header");
-    songPage().style.setProperty("--vivace-mini-nav",Math.max(0,nav?.getBoundingClientRect().bottom||0)+"px");
-    songPage().style.setProperty("--vivace-mini-height",docked.shell.getBoundingClientRect().height+"px");
-  }
-  function detach(){
+    const nav=document.querySelector("body > header");
+    document.body.style.setProperty("--vivace-mini-nav",Math.max(0,nav?.getBoundingClientRect().bottom||0)+"px");
+    document.body.style.setProperty("--vivace-mini-height",docked.shell.getBoundingClientRect().height+"px");
+  };
+  function undock(){
     if(docked){
-      docked.shell.classList.remove("vivace-mini-shell");
-      docked.panel.classList.remove("vivace-parked");
+      docked.bar.remove();docked.shell.classList.remove("vivace-mini-shell");docked.panel.classList.remove("vivace-parked");
     }
-    head?.remove();head=null;docked=null;
-    watch?.disconnect();watch=null;songPage()?.classList.remove("vivace-mini-open");
+    docked=null;watch?.disconnect();watch=null;document.body.classList.remove("vivace-mini-open");
   }
-  function mediaView(item){
-    if(!item?.isConnected)return null;
-    const isEmbed=item.tagName==="IFRAME";
-    const shell=item.closest(isEmbed?".video-embed-wrap":".media-item");
-    const panel=shell?.closest(".tab-p");
-    if(!shell||!panel||!songPage()?.contains(shell))return null;
-    return {item,shell,panel,from:panel.id.slice(4),isEmbed};
+  function stop(){
+    undock();
+    if(focus){
+      if(focus.embed)focus.shell.remove();
+      else focus.node.pause();
+      focus=null;
+    }
+    retired?.page.remove();retired=null;
+    songPage()?.classList.remove("vivace-song-hidden");
   }
-  function stopEmbedded(){
-    const node=frame();
-    if(node){embedQuiet=node;node.closest(".video-embed-wrap")?.remove();}
-    offeredEmbed=null;
+  function switchTo(from){
+    const btn=songPage().querySelectorAll(".tab-row .tab-btn")[from==="minus"?2:1];
+    switchTab(from,btn);btn?.focus({preventScroll:true});
   }
-  function reset(){
-    detach();running=false;focusedMedia=null;offeredEmbed=null;embedQuiet=null;
-    for(const media of songPage()?.querySelectorAll("#orig-player audio,#orig-player video,#minus-player audio,#minus-player video")||[])media.pause();
-  }
-  function isSongMedia(node){
-    return node instanceof HTMLMediaElement&& !!node.closest("#page-song #orig-player, #page-song #minus-player");
-  }
-  function choose(node){
-    if(!running||!isSongMedia(node))return;
-    if(focusedMedia!==node&&focusedMedia instanceof HTMLMediaElement)focusedMedia.pause();
-    if(focusedMedia?.tagName==="IFRAME"||docked?.isEmbed)stopEmbedded();
-    focusedMedia=node;
-    sync();
-  }
-  function chooseEmbed(){
-    const node=frame();
-    if(!running||!node||document.activeElement!==node)return;
-    if(focusedMedia instanceof HTMLMediaElement)focusedMedia.pause();
-    embedQuiet=null;offeredEmbed=node;focusedMedia=node;
-    sync();
-  }
-  function miniTarget(){
-    if(focusedMedia?.isConnected)return mediaView(focusedMedia);
-    if(offeredEmbed?.isConnected&&offeredEmbed!==embedQuiet)return mediaView(offeredEmbed);
-    return null;
+  async function returnTo(f){
+    if(returning||focus!==f||!allowed(f.scope))return;
+    if(!away&&same(f.scope,current)){switchTo(f.from);return;}
+    returning=true;
+    try{
+      const s=f.scope, nav=vivaceViewNavigation;
+      const rows=await dbGetCached(s.ctx==="student"?"students":"ensembles","id=eq."+encodeURIComponent(s.owner));
+      if(nav!==vivaceViewNavigation||focus!==f||!allowed(s))return;
+      if(rows?.[0]?.id!==s.owner || !rows[0].songs?.some(x=>x.id===s.id)){stop();toast("Песня больше недоступна");return;}
+      if(s.ctx==="student")await openSt(s.owner,rows);else await openEn(s.owner,rows);
+      if(focus!==f||!allowed(s))return;
+      await openSong(s.id,s.ctx,rows[0]);
+      if(!away&&same(s,current))switchTo(f.from);
+    } finally {returning=false;}
   }
   function sync(){
-    if(!running){detach();return;}
-    const v=miniTarget();
-    if(!v||v.from===activeTab){detach();return;}
-    if(v.item===docked?.item){locationInfo();return;}
-    detach();docked=v;
-    const bar=document.createElement("div");bar.className="vivace-mini-head";
+    if(!focus?.node.isConnected){if(focus)stop();else undock();return;}
+    if(!allowed(focus.scope)){stop();return;}
+    const v=focus;
+    if(!away&&v.page===songPage()&&tab===v.from){undock();return;}
+    if(docked===v){position();return;}
+    undock();docked=v;
+    const bar=document.createElement("div");bar.className="vivace-mini-head";v.bar=bar;
     bar.setAttribute("role","group");bar.setAttribute("aria-label","Мини-плеер");
     const title=document.createElement("span");title.className="vivace-mini-label";
-    title.textContent=v.from==="minus"?"Минус":"Оригинал";
-    const open=document.createElement("button");open.type="button";open.textContent="К плееру";
-    open.addEventListener("click",()=>{
-      const index=v.from==="minus"?2:1,btn=songPage().querySelectorAll(".tab-row .tab-btn")[index];
-      switchTab(v.from,btn);btn?.focus({preventScroll:true});
-    });
+    title.textContent=v.scope.title+" · "+(v.from==="minus"?"Минус":"Оригинал");
+    title.title=title.textContent;
+    const open=document.createElement("button");open.type="button";open.textContent="К песне";
+    open.onclick=()=>void returnTo(v);
     const close=document.createElement("button");close.type="button";close.textContent="×";
-    close.setAttribute("aria-label","Закрыть мини-плеер");
-    close.addEventListener("click",()=>{
-      if(v.isEmbed)stopEmbedded();else v.item.pause();
-      focusedMedia=null;offeredEmbed=null;detach();
-      songPage().querySelector(".tab-btn.act")?.focus({preventScroll:true});
-    });
-    bar.append(title,open,close);head=bar;
-    // Keep the live media node and its iframe in their original DOM position.
-    v.shell.prepend(bar);v.panel.classList.add("vivace-parked");
-    v.shell.classList.add("vivace-mini-shell");songPage().classList.add("vivace-mini-open");
-    if(typeof ResizeObserver==="function"){watch=new ResizeObserver(locationInfo);watch.observe(v.shell);}
-    locationInfo();
+    close.setAttribute("aria-label","Закрыть мини-плеер");close.onclick=stop;
+    bar.append(title,open,close);v.shell.prepend(bar);
+    v.panel.classList.add("vivace-parked");v.shell.classList.add("vivace-mini-shell");
+    document.body.classList.add("vivace-mini-open");
+    if(typeof ResizeObserver==="function"){watch=new ResizeObserver(position);watch.observe(v.shell);}
+    position();
   }
-  document.addEventListener("play",event=>choose(event.target),true);
-  window.addEventListener("blur",()=>setTimeout(chooseEmbed,0));
-  window.addEventListener("resize",locationInfo,{passive:true});
+  function select(node){
+    if(away||!allowed(current)||focus?.node===node)return;
+    const page=songPage(),embed=node?.tagName==="IFRAME";
+    const shell=node?.closest(embed?".video-embed-wrap":".media-item"), panel=shell?.closest(".tab-p");
+    if(!page?.contains(panel))return;
+    stop();
+    for(const media of page.querySelectorAll("audio,video"))if(media!==node)media.pause();
+    focus={node,shell,panel,page,embed,from:panel.id.slice(4),scope:current};
+    sync();
+  }
+  document.addEventListener("play",event=>{
+    const node=event.target;
+    if(!(node instanceof HTMLMediaElement)||node===focus?.node)return;
+    if(node.closest("#page-song #orig-player, #page-song #minus-player"))select(node);
+    else if(focus)stop();
+  },true);
+  function selectActiveEmbed(){
+    const node=frame();
+    if(!away&&tab==="original"&&node&&document.activeElement===node)select(node);
+  }
+  window.addEventListener("blur",()=>setTimeout(selectActiveEmbed,0));
+  window.addEventListener("resize",position,{passive:true});
+  function parkPage(page){
+    const ids=[page,...page.querySelectorAll("[id]")].map(el=>[el,el.id]);
+    for(const [el] of ids)el.removeAttribute("id");
+    page.classList.remove("active");page.classList.add("vivace-song-hidden");
+    const replacement=template.cloneNode(true);
+    page.after(replacement);setupLyricsSize(replacement);
+    retired={page,ids,scope:current};
+  }
   window.VivaceMini={
-    openSong(){reset();running=true;activeTab="lyrics";},
-    leave:reset,
-    tab(n){
-      if(running&&activeTab==="original"&&n!=="original"&&(!focusedMedia||!focusedMedia.isConnected)){
-        const node=frame();
-        if(node&&node!==embedQuiet)offeredEmbed=node;
+    openSong(scope){
+      let page=songPage();
+      template??=page.cloneNode(true);
+      if(focus&&!allowed(focus.scope))stop();
+      if(focus&&same(scope,focus.scope)&&scope.media===focus.scope.media){
+        if(retired){
+          page.remove();
+          for(const [el,id] of retired.ids)el.id=id;
+          retired=null;
+        }
+        current=scope;tab="lyrics";away=false;sync();
+        return true;
       }
-      activeTab=n;sync();
+      if(focus&&same(scope,focus.scope))stop();
+      if(focus?.page===page)parkPage(page);
+      current=scope;tab="lyrics";away=false;sync();
+      return false;
     },
-    changed(){
-      if(vViewDisconnected())detach();
+    navigate(id){
+      if(id!=="page-song")selectActiveEmbed();
+      away=id!=="page-song";
+      const page=songPage();
+      page?.classList.toggle("vivace-song-hidden",away&&focus?.page===page);
       sync();
-    }
+    },
+    tab(name){
+      if(name!=="original")selectActiveEmbed();
+      tab=name;sync();
+    },
+    changed:sync,
+    close(){
+      stop();
+      for(const node of songPage()?.querySelectorAll('audio,video')||[])node.pause();
+      frame()?.closest('.video-embed-wrap')?.remove();
+    },
+    deleted(ctx,owner,id){if(same(focus?.scope,{user:vivaceViewUser(),ctx,owner,id}))stop();}
   };
-  function vViewDisconnected(){return docked&&!docked.item.isConnected;}
 })();
 </script>
 <style>
@@ -1176,7 +1212,6 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
 
 <div id="page-song" class="page">
   <div class="inner-page">
-    <div id="vivace-mini-spacer" aria-hidden="true"></div>
     <button class="page-back" onclick="backSong()">← К репертуару</button>
     <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:1.5rem">
       <div><h1 id="song-title" style="font-family:var(--font-head);font-size:2rem;font-weight:600;color:var(--text);line-height:1.2"></h1><p id="song-meta" style="font-size:.84rem;color:var(--text-muted);margin-top:.25rem"></p></div>
@@ -1501,7 +1536,7 @@ async function restoreVivaceView() {
     return true;
   } catch (_) { return vivaceViewNavigation!==nav || vivaceViewUser()!==user; }
 }
-function sp(id) { vivaceViewNavigation++; if (id !== "page-song") { window.VivaceMini?.leave(); window.VivaceMinusPitch?.pause(); renderSongOriginalLink(false); clearScoreReaders(); } document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.scrollTo(0,0); rememberVivaceView(); }
+function sp(id) { vivaceViewNavigation++; if (id !== "page-song") clearScoreReaders(); document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.getElementById(id).classList.add("active"); window.VivaceMini?.navigate(id); window.scrollTo(0,0); rememberVivaceView(); }
 function load(v) { document.getElementById("loading-ov").style.display = v ? "flex" : "none"; }
 function openM(id) { document.getElementById(id).classList.add("open"); }
 function closeM(id) { document.getElementById(id).classList.remove("open"); }
@@ -1509,8 +1544,8 @@ function toast(m) { const e = document.getElementById("toast"); e.textContent = 
 function showInd(id) { const e = document.getElementById(id); e.classList.add("show"); setTimeout(() => e.classList.remove("show"), 2000); }
 function eCmd(c) { document.execCommand(c, false, null); }
 function switchTab(n, b) {
-  document.querySelectorAll(".tab-btn").forEach(x => x.classList.remove("act"));
-  document.querySelectorAll(".tab-p").forEach(x => x.classList.remove("act"));
+  document.querySelectorAll("#page-song .tab-btn").forEach(x => x.classList.remove("act"));
+  document.querySelectorAll("#page-song .tab-p").forEach(x => x.classList.remove("act"));
   if (b) b.classList.add("act"); else document.querySelector(".tab-row .tab-btn").classList.add("act");
   document.getElementById("tab-" + n).classList.add("act");
   if(n === "original") renderSongOriginalLink(true);
@@ -2182,8 +2217,11 @@ async function openSong(songId, ctx, freshEntity = null) {
   if (!ent) return;
   const songs = Array.isArray(ent.songs) ? ent.songs : [];
   const song = songs.find(s => s.id === songId); if (!song) return;
-  window.VivaceMini?.openSong();
-  renderSongOriginalLink(false);
+  const origFiles = song.originals || (song.original ? [song.original] : []);
+  const minusFiles = song.minuss || (song.minus ? [song.minus] : []);
+  const keepMedia = window.VivaceMini?.openSong({user,ctx,owner,id:songId,title:song.name,
+    media:JSON.stringify([song.originalLink||"",origFiles,minusFiles])});
+  if(!keepMedia)renderSongOriginalLink(false);
   lyricsView++;
   curSng = songId; curSngCtx = ctx; const isA = CU === "admin";
   document.getElementById("song-title").textContent = song.name;
@@ -2200,16 +2238,14 @@ async function openSong(songId, ctx, freshEntity = null) {
   lyricsEdit.style.display = canEditSongLyrics(ctx, ent.id) ? "inline-block" : "none";
   document.getElementById("lyrics-saved").classList.remove("show");
   songOriginalUrl = songOriginalHttpUrl(song.originalLink);
-  const origFiles = song.originals || (song.original ? [song.original] : []);
-  renderSongFiles("orig-player", origFiles, "orig-empty", "original");
+  if(!keepMedia)renderSongFiles("orig-player", origFiles, "orig-empty", "original");
   document.getElementById("orig-dl").innerHTML = "";
   document.getElementById("orig-upload").style.display = isA ? "block" : "none";
   document.getElementById("orig-inp").value = "";
   document.getElementById("song-link-inp").value = songOriginalUrl?.href || "";
   document.getElementById("song-link-save").disabled = false;
   document.getElementById("song-link-form").hidden = !isA;
-  const minusFiles = song.minuss || (song.minus ? [song.minus] : []);
-  renderSongFiles("minus-player", minusFiles, "minus-empty", "minus");
+  if(!keepMedia)renderSongFiles("minus-player", minusFiles, "minus-empty", "minus");
   document.getElementById("minus-dl").innerHTML = "";
   document.getElementById("minus-upload").style.display = isA ? "block" : "none";
   document.getElementById("minus-inp").value = "";
@@ -2220,7 +2256,7 @@ async function openSong(songId, ctx, freshEntity = null) {
   nt.innerHTML = song.notesText || '<span style="color:var(--text-dim)">Заметки не добавлены</span>';
   nt.contentEditable = isA ? "true" : "false"; nt.style.pointerEvents = isA ? "auto" : "none";
   document.getElementById("notes-text-tb").style.display = isA ? "block" : "none";
-  switchTab("lyrics", document.querySelector(".tab-row .tab-btn"));
+  switchTab("lyrics", document.querySelector("#page-song .tab-row .tab-btn"));
   sp("page-song");
 }
 
@@ -2590,13 +2626,13 @@ function cleanSongLyrics(html) {
   return result.textContent.trim() ? result.innerHTML : "";
 }
 // A local reader preference, independent of stored lyrics and account permissions.
-(function setupLyricsSize() {
+function setupLyricsSize(page=document.getElementById("page-song")) {
   const values = [80, 90, 100, 120, 140, 160, 180, 200, 220];
   const key = "vivace-lyrics-size";
-  const editor = document.getElementById("song-lyrics");
-  const smaller = document.getElementById("lyrics-size-down");
-  const larger = document.getElementById("lyrics-size-up");
-  const label = document.getElementById("lyrics-size-value");
+  const editor = page.querySelector("#song-lyrics");
+  const smaller = page.querySelector("#lyrics-size-down");
+  const larger = page.querySelector("#lyrics-size-up");
+  const label = page.querySelector("#lyrics-size-value");
   let value = 100;
   try {
     const saved = Number(window.localStorage.getItem(key));
@@ -2618,9 +2654,11 @@ function cleanSongLyrics(html) {
   smaller.addEventListener("click", () => change(-1));
   larger.addEventListener("click", () => change(1));
   paint();
-})();
-document.getElementById("song-lyrics").addEventListener("paste", event => {
-  const editor = event.currentTarget;
+}
+setupLyricsSize();
+document.addEventListener("paste", event => {
+  const editor = event.target.closest?.("#page-song #song-lyrics");
+  if(!editor)return;
   if (!editor.isContentEditable) return;
   event.preventDefault();
   const raw = event.clipboardData?.getData("text/plain");
@@ -2732,6 +2770,7 @@ async function createSong() {
 }
 async function delSong(sid, ctx) {
   if (!confirm("Удалить песню?")) return; load(true);
+  window.VivaceMini?.deleted(ctx,ctx==="student"?curSt:curEn,sid);
   if (ctx === "student") { const r = await dbGetCached("students", "id=eq." + curSt); if (r && r[0]) { const songs = (Array.isArray(r[0].songs) ? r[0].songs : []).filter(x => x.id !== sid); await dbPatch("students", "id=eq." + curSt, {songs}); renderSongs("st-songs", songs, "student"); } sp("page-student"); }
   else { const r = await dbGetCached("ensembles", "id=eq." + curEn); if (r && r[0]) { const songs = (Array.isArray(r[0].songs) ? r[0].songs : []).filter(x => x.id !== sid); await dbPatch("ensembles", "id=eq." + curEn, {songs}); renderSongs("en-songs", songs, "ensemble"); } sp("page-ensemble"); }
   load(false); toast("Удалено");
@@ -3094,7 +3133,7 @@ async function doLogin() {
   if (er && er.length) { CU = {type:"ensemble",id:er[0].id,name:er[0].name}; localStorage.setItem("vcu",JSON.stringify(CU)); updateNav(); closeM("modal-login"); btn.textContent="Войти"; btn.disabled=false; await openEn(er[0].id); return; }
   errEl.textContent = "Неверный логин или пароль"; errEl.style.display = "block"; btn.textContent = "Войти"; btn.disabled = false;
 }
-function doLogout() {
+function doLogout() { window.VivaceMini?.close();
   if(CU === "admin") clearLiveVocalSession(); clearVivaceView(); CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
 
 async function createAdminProfile(table) {
