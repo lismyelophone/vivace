@@ -614,6 +614,12 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
 })();
 
 </script>
+<style>
+.vocal-block{display:grid;gap:.7rem;max-width:760px}.vocal-block[hidden],#page-vocal-tool [hidden]{display:none}
+.vocal-block :is(select,input[type=file]){width:100%;max-width:100%;min-height:44px;background:var(--bg);color:var(--text);border:1px solid var(--border,#595374);border-radius:8px;font:inherit;padding:.45rem}
+.vocal-block audio{width:100%;display:block}.vocal-help{color:var(--text-muted);font-size:.92rem}.vocal-help:empty{display:none}
+.vocal-line{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}.vocal-line details{max-width:100%}.vocal-block progress{width:100%;accent-color:var(--indigo-light,#b5a2ff)}
+</style>
 </head>
 <body>
 <div class="loading-ov" id="loading-ov" style="display:none"><div class="spinner"></div><p>Загрузка...</p></div>
@@ -748,6 +754,7 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
       <button class="btn btn-outline btn-sm" onclick="openM('modal-afisha')">+ Афиша</button>
       <button class="btn btn-outline btn-sm" onclick="openMetodiki()">🎼 Методики распевок</button>
       <button class="btn btn-outline btn-sm" onclick="openHashtags()">🏷 Хэштеги</button>
+      <button class="btn btn-outline btn-sm" type="button" onclick="openVocalTool()">Убрать голос</button>
     </div>
     <div class="cols2">
       <div class="block"><div class="block-title">👥 Ученики</div><div id="adm-students"></div><button class="add-dashed" onclick="openNewStudentModal()" style="margin-top:.5rem">+ Новый ученик</button></div>
@@ -756,6 +763,39 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
     <div class="block"><div class="block-title">📅 Мероприятия</div><div id="adm-afisha"></div></div>
 
     
+  </div>
+</div>
+
+<div id="page-vocal-tool" class="page">
+  <div class="inner-page">
+    <button class="page-back" onclick="closeVocalTool()">← В админку</button>
+    <h1 class="block-title" style="font-size:2rem">Убрать голос</h1>
+    <p style="margin:.4rem 0 1.2rem;color:var(--text-muted)">Из аудиофайла в готовый минус. Сначала послушай результат, потом выбери песню, куда его добавить.</p>
+    <section class="block vocal-block" aria-labelledby="vocal-source-heading">
+      <h2 class="block-title" id="vocal-source-heading">1. Исходная запись</h2>
+      <label for="vocal-tool-file">Выбрать аудиофайл</label>
+      <input id="vocal-tool-file" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" onchange="pickVocalFile(this)">
+      <audio id="vocal-tool-before" controls preload="metadata" hidden></audio>
+      <label for="vocal-tool-mode">Что убрать</label>
+      <select id="vocal-tool-mode">
+        <option value="all">Весь вокал (быстрее)</option><option value="kara">Оставить бэки (медленнее)</option>
+      </select>
+      <p class="vocal-help">При первом запуске загрузится модель. «Оставить бэки» может работать заметно дольше, особенно на телефоне. Исходный файл никуда не отправляется.</p>
+      <div class="vocal-line"><button type="button" class="btn btn-primary btn-sm" id="vocal-tool-run" onclick="separateVocalFile()" disabled>Убрать голос</button><button type="button" class="btn btn-outline btn-sm" id="vocal-tool-snippet" disabled onclick="separateVocalFile(true)">Проба: первые 10 с</button><button type="button" class="btn btn-outline btn-sm" id="vocal-tool-cancel" onclick="cancelVocalJob()" hidden>Отменить</button></div>
+      <progress id="vocal-tool-progress" max="1" hidden></progress>
+      <p id="vocal-tool-status" class="vocal-help" role="status"></p><p id="vocal-tool-time" class="vocal-help" hidden></p>
+    </section>
+    <section class="block vocal-block" id="vocal-tool-result" aria-labelledby="vocal-result-heading" hidden>
+      <h2 class="block-title" id="vocal-result-heading">2. Послушать и сохранить минус</h2>
+      <audio id="vocal-tool-after" controls preload="metadata"></audio>
+      <div class="vocal-line"><a id="vocal-tool-download" class="btn-dl" download>Скачать WAV</a><details><summary>Послушать отделённый голос</summary><audio id="vocal-tool-voice" controls preload="none"></audio></details></div>
+      <label for="vocal-tool-to">Ученик или ансамбль</label>
+      <select id="vocal-tool-to" onchange="loadVocalSongs()"><option value="">Кому добавить</option></select>
+      <label for="vocal-tool-song">Песня</label>
+      <select id="vocal-tool-song" onchange="updateVocalSave()" disabled><option value="">Выбери песню</option></select>
+      <div class="vocal-line"><button type="button" class="btn btn-primary btn-sm" id="vocal-tool-save" onclick="saveVocalMinus()" disabled>Добавить в «Минус»</button><button type="button" class="btn btn-outline btn-sm" id="vocal-tool-open" onclick="openVocalDestination()" hidden>Открыть песню</button></div>
+      <p id="vocal-tool-save-status" class="vocal-help" role="status"></p>
+    </section>
   </div>
 </div>
 
@@ -1253,7 +1293,7 @@ function rememberVivaceView() {
     if (!user) { window.sessionStorage.removeItem(VIVACE_VIEW_KEY); return; }
     const page = document.querySelector(".page.active"), id = page?.id;
     let route;
-    if (id === "page-home" || (CU === "admin" && ["page-admin","page-metodiki","page-hashtags"].includes(id))) route={page:id};
+    if (id === "page-home" || (CU === "admin" && ["page-admin","page-metodiki","page-hashtags","page-vocal-tool"].includes(id))) route={page:id};
     else if (id === "page-student" || id === "page-ensemble") {
       const ctx = id.slice(5), owner = ctx === "student" ? curSt : curEn;
       if (!vivaceCanOpenView(ctx,owner)) return;
@@ -1284,6 +1324,7 @@ async function restoreVivaceView() {
   if (route.page === "page-home") { goHome(); return true; }
   if (CU === "admin" && route.page === "page-metodiki") { openMetodiki(); return true; }
   if (CU === "admin" && route.page === "page-hashtags") { openHashtags(); return true; }
+  if (CU === "admin" && route.page === "page-vocal-tool") { await openVocalTool(); return true; }
   if (!["page-student","page-ensemble","page-song"].includes(route.page) || !vivaceCanOpenView(route.ctx,route.owner)) return false;
   if (route.page !== "page-song" && route.page !== "page-"+route.ctx) return false;
   const table=route.ctx==="student" ? "students" : "ensembles";
@@ -2885,7 +2926,8 @@ async function doLogin() {
   if (er && er.length) { CU = {type:"ensemble",id:er[0].id,name:er[0].name}; localStorage.setItem("vcu",JSON.stringify(CU)); updateNav(); closeM("modal-login"); btn.textContent="Войти"; btn.disabled=false; await openEn(er[0].id); return; }
   errEl.textContent = "Неверный логин или пароль"; errEl.style.display = "block"; btn.textContent = "Войти"; btn.disabled = false;
 }
-function doLogout() { clearVivaceView(); CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
+function doLogout() {
+  if(CU === "admin") clearLiveVocalSession(); clearVivaceView(); CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
 
 async function createAdminProfile(table) {
   if (CU !== "admin" || profileSaving[table]) return;
@@ -3292,6 +3334,260 @@ async function openEnFast(id) {
   renderNews("en-news-list", Array.isArray(e.news)?e.news:[]);
   renderVideoLinks("en-videolinks-list", Array.isArray(e.videolinks)?e.videolinks:[], "ensemble", isA);
   document.getElementById("en-videolinks-add").style.display = "block";
+}
+
+const vocalEl = id => document.getElementById("vocal-tool-" + id);
+const vocalState = {source:null, name:"", outputs:null, job:0, request:0, busy:false, saving:false, saved:null, target:null, snippet:false, cancel:null, targets:new Map(), assigned:new Map()};
+function closeVocalTool(){
+  for(const a of document.querySelectorAll('#page-vocal-tool audio'))a.pause();
+  backInner();
+}
+function selectVocalPlaceholder(select, text) {
+  select.replaceChildren(new Option(text,""));
+}
+function updateVocalSave(){
+  const target=vocalState.targets.get(vocalEl("to").value), song=vocalEl("song").value;
+  const key=target&&song ? JSON.stringify([target.table,target.id,song]):"";
+  const saved=key&&vocalState.assigned.get(key)?.verified;
+  vocalEl("save").disabled=CU!=="admin"||!vocalState.outputs||vocalState.snippet||vocalState.saving||!key||saved;
+  vocalEl("open").hidden=!vocalState.saved;
+}
+function resetVocalResults(){
+  for(const u of vocalState.outputs??[])URL.revokeObjectURL(u);
+  vocalState.outputs=null; vocalState.saved=null; vocalState.assigned.clear();
+  vocalEl("result").hidden=true;
+  for(const id of ["after","voice"]){const a=vocalEl(id);a.pause();a.removeAttribute("src");a.load();}
+  vocalEl("save-status").textContent="";
+}
+function setVocalFile(file,name) {
+  if(CU!=="admin" || vocalState.busy || vocalState.saving)return;
+  ++vocalState.job;
+  resetVocalResults();
+  if(vocalState.source) URL.revokeObjectURL(vocalState.source);
+  vocalState.source=URL.createObjectURL(file);vocalState.name=name;
+  vocalEl("before").src=vocalState.source;vocalEl("before").hidden=false;
+  vocalEl("run").disabled=false;vocalEl("snippet").disabled=false;
+  vocalEl("status").textContent="Файл выбран. Можно прослушать исходную запись.";
+}
+function pickVocalFile(input) {
+  const file=input.files?.[0];
+  if(!file || CU!=="admin")return;
+  if(file.size>35*1024*1024 || !(file.type.startsWith("audio/")||/\.(mp3|wav|m4a|flac|ogg|aac)$/i.test(file.name))) {
+    vocalEl("status").textContent="Выбери аудиофайл до 35 МБ.";input.value="";return;
+  }
+  setVocalFile(file,file.name);
+}
+function setVocalBusy(busy) {
+  vocalState.busy=busy;
+  for(const id of ["file","mode"])vocalEl(id).disabled=busy;
+  vocalEl("run").disabled=busy||!vocalState.source;
+  vocalEl("snippet").disabled=busy||!vocalState.source;
+  vocalEl("cancel").hidden=!busy;
+  vocalEl("time").hidden=!busy;
+  vocalEl("progress").hidden=!busy;
+}
+function clearLiveVocalSession(){
+  vocalState.cancel?.();
+  vocalState.job++;
+  vocalState.request++;
+  resetVocalResults();
+  for(const a of document.querySelectorAll('#page-vocal-tool audio'))a.pause();
+  if(vocalState.source)URL.revokeObjectURL(vocalState.source);
+  vocalState.source=null;vocalState.name="";vocalState.targets.clear();vocalState.target=null;
+  vocalEl("file").value="";vocalEl("status").textContent="";
+  selectVocalPlaceholder(vocalEl("to"),"Кому добавить");
+  selectVocalPlaceholder(vocalEl("song"),"Выбери песню");
+  vocalEl("run").disabled=true;vocalEl("snippet").disabled=true;
+}
+async function openVocalTool() {
+  if(CU!=="admin")return;
+  sp("page-vocal-tool");
+  if(vocalState.targets.size || vocalState.busy)return;
+  await loadVocalOwners();
+}
+async function loadVocalOwners() {
+  if(CU!=="admin")return;
+  const select=vocalEl("to");
+  const [students,ensembles]=await Promise.all([
+    boundedQuery("students","GET",null,"select=id,name&order=name.asc"),
+    boundedQuery("ensembles","GET",null,"select=id,name&order=name.asc")
+  ]).catch(()=>[]);
+  if(CU!=="admin")return;
+  if(!Array.isArray(students)||!Array.isArray(ensembles)){
+    vocalEl("save-status").textContent="Не удалось загрузить кабинеты. Выйди из раздела и открой его снова.";return;
+  }
+  const previous=select.value;
+  selectVocalPlaceholder(select,"Кому добавить");vocalState.targets.clear();
+  for(const [table,label,rows] of [["students","Ученики",students],["ensembles","Ансамбли",ensembles]]){
+    const group=document.createElement("optgroup");group.label=label;
+    for(const row of rows.filter(x=>typeof x.id==="string").sort((a,b)=>a.name.localeCompare(b.name,"ru"))){
+      const key=table+":"+row.id;
+      vocalState.targets.set(key,{table,id:row.id,name:row.name,ctx:table==="students"?"student":"ensemble"});
+      group.append(new Option(row.name,key));
+    }
+    select.append(group);
+  }
+  if(vocalState.targets.has(previous))select.value=previous;
+}
+async function loadVocalSongs(){
+  const request=++vocalState.request;
+  const target=vocalState.targets.get(vocalEl("to").value);
+  vocalState.target=target;
+  const select=vocalEl("song");
+  select.disabled=true;selectVocalPlaceholder(select,target?"Загружаем репертуар…":"Выбери песню");updateVocalSave();
+  if(!target||CU!=="admin")return;
+  try{
+    const rows=await songCopyRead(target.table,target.id);
+    if(request!==vocalState.request||CU!=="admin")return;
+    if(!Array.isArray(rows)||!rows[0])throw Error();
+    const songs=(Array.isArray(rows[0].songs)?rows[0].songs:[]).filter(s=>s.id);
+    selectVocalPlaceholder(select,songs.length?"Выбери песню":"В этом кабинете пока нет песен");
+    for(const item of songs)select.add(new Option(item.author?item.name+" · "+item.author:item.name,item.id));
+    select.disabled=!songs.length;
+  }catch(_){
+    if(request===vocalState.request)selectVocalPlaceholder(select,"Репертуар не загрузился");
+  }finally{updateVocalSave();}
+}
+function cancelVocalJob(){vocalState.cancel?.();}
+async function separateVocalFile(snippet=false) {
+  if(CU!=="admin"||!vocalState.source||vocalState.busy||vocalState.saving)return;
+  resetVocalResults();
+  const job=++vocalState.job, keepBacking=vocalEl("mode").value==="kara";
+  const match=()=>job===vocalState.job&&CU==="admin";
+  const status=vocalEl("status"), bar=vocalEl("progress");
+  setVocalBusy(true);bar.removeAttribute("value");vocalEl("before").pause();
+  status.textContent="Проверяю запись…";
+  let worker,workerUrl,failWorker,jobStarted=Date.now(),progressTime=jobStarted,computeStarted=0;
+  let latestFraction=0;
+  vocalState.snippet=snippet;
+  const abort=new AbortController();
+  vocalState.cancel=()=>{
+    ++vocalState.job;abort.abort();
+    worker?.terminate();failWorker?.(Error("Cancelled"));
+    status.textContent="Остановлено. Исходная запись не изменилась.";
+  };
+  const timeBox=vocalEl("time");
+  const elapsed=s=>{const secs=Math.ceil(s/1000);return secs<60?secs+" с":Math.floor(secs/60)+" мин "+secs%60+" с";};
+  const timer=setInterval(()=>{
+    const now=Date.now(); let line="Прошло "+elapsed(now-jobStarted)+".";
+    if(latestFraction>.05 && latestFraction<1 && computeStarted) {
+      const remaining=(now-computeStarted)*(1-latestFraction)/latestFraction;
+      if(remaining>1000&&remaining<3e6)line+=" Осталось примерно "+elapsed(remaining)+".";
+    }
+    if(now-progressTime>60000)line+=" Долго без обновлений. Можно остановить обработку.";
+    if(now-progressTime>180000){worker?.terminate();failWorker?.(Error("No progress"));}
+    timeBox.textContent=line;
+  },1000);
+  timeBox.textContent="Прошло 0 с.";
+  try {
+    const data=await (await fetch(vocalState.source)).arrayBuffer();
+    let decoded;
+    try{decoded=await new OfflineAudioContext(2,1,44100).decodeAudioData(data);}
+    catch(_){throw Object.assign(Error(),{help:"Не удалось открыть аудио. Попробуй MP3 или WAV."});}
+    if(!match())return;
+    if(!decoded.duration || decoded.duration>360)throw Object.assign(Error(),{help:"Выбери запись не длиннее 6 минут."});
+    if(decoded.numberOfChannels>2)throw Object.assign(Error(),{help:"Выбери моно- или стереозапись."});
+    status.textContent="Загружаю модель. В первый раз это может занять время…";
+    const root=new URL("vocal-assets/",location.href);
+    const runner=await fetch(new URL("runner.js?v=fast2",root),{credentials:"same-origin",signal:abort.signal});
+    if(!runner.ok)throw Error("Worker not available");
+    if(!match())return;
+    workerUrl=URL.createObjectURL(new Blob([await runner.text()],{type:"text/javascript"}));
+    worker=new Worker(workerUrl);
+    const length=snippet?Math.min(decoded.length,441000):decoded.length;
+    const channels=[0,Math.min(1,decoded.numberOfChannels-1)].map(i=>new Float32Array(decoded.getChannelData(i).subarray(0,length)));
+    const outputs=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error("Processing timed out")),25*60*1000);
+      const settle=(fn,arg)=>{clearTimeout(timer);fn(arg);};
+      failWorker=err=>settle(reject,err);
+      worker.onerror=({message})=>settle(reject,Error(message||"Worker failed"));
+      worker.onmessage=({data})=>{
+        if(!match())return settle(reject,Error("Cancelled"));
+        if(data.error)return settle(reject,Error(data.error));
+        if(data.outputs)return settle(resolve,data.outputs);
+        if(data.text){status.textContent=data.text;progressTime=Date.now();}
+        if(Number.isFinite(data.progress)){
+          if(!computeStarted)computeStarted=Date.now();
+          latestFraction=data.progress;bar.value=data.progress;
+        }
+      };
+      worker.postMessage({channels,root:root.href,keepBacking},channels.map(ch=>ch.buffer));
+    });
+    if(!match())return;
+    if(outputs.length!==2||!outputs.every(x=>x instanceof Blob&&x.size>44))throw Error("Missing audio output");
+    vocalState.outputs=outputs.map(o=>URL.createObjectURL(o));
+    const stems=[vocalState.outputs[1],vocalState.outputs[0]];
+    vocalEl("after").src=stems[1];vocalEl("voice").src=stems[0];
+    vocalEl("download").href=stems[1];vocalEl("download").download=minusVocalFilename();
+    vocalEl("result").hidden=false;
+    status.textContent=snippet?"Пробный фрагмент готов. Для сохранения в песню обработай запись целиком.":"Минус готов. Послушай его перед сохранением.";
+    if(!vocalState.targets.size)await loadVocalOwners();
+    updateVocalSave();
+  } catch(e) {
+    if(match())status.textContent=e.help || (e.message==="No progress"?"Обработка остановлена: долго не было прогресса. Попробуй короткий фрагмент.":null) || "Обработка не запустилась. Попробуй ещё раз в актуальном Chrome или Edge на компьютере.";
+    console.warn("Vivace vocal separation:",e.message);
+  } finally{
+    clearInterval(timer);vocalState.cancel=null;
+    worker?.terminate();
+    if(workerUrl)URL.revokeObjectURL(workerUrl);
+    setVocalBusy(false);
+  }
+}
+function minusVocalFilename(){
+  return (vocalState.name.replace(/\.[^.]{2,5}$/,"").replace(/[^\p{L}\p{N}\s_.()-]/gu,"").trim().slice(0,75)||"Аудиозапись")+" — минус.wav";
+}
+async function saveVocalMinus(){
+  const target=vocalState.targets.get(vocalEl("to").value), songId=vocalEl("song").value, output=vocalState.outputs?.[0];
+  if(CU!=="admin"||!target||!songId||!output||vocalState.saving||vocalState.snippet)return;
+  const status=vocalEl("save-status"), filter="id=eq."+encodeURIComponent(target.id);
+  const key=JSON.stringify([target.table,target.id,songId]);
+  let record=vocalState.assigned.get(key);
+  if(record?.verified)return;
+  vocalState.saving=true;updateVocalSave();
+  for(const id of ["to","song","run","file","mode"])vocalEl(id).disabled=true;
+  status.textContent="Сохраняю дорожку в выбранную песню…";
+  try{
+    if(!record){
+      const blob=await (await fetch(output)).blob();
+      if(CU!=="admin")return;
+      const name=minusVocalFilename();
+      const url=await uploadToStorage(new File([blob],name,{type:"audio/wav"}),"song");
+      if(CU!=="admin")return;
+      if(!url)throw Error("Upload failed");
+      record={file:{url,name,type:"audio"},verified:false};
+      vocalState.assigned.set(key,record);
+    }
+    const rows=await songCopyRead(target.table,target.id);
+    if(CU!=="admin")return;
+    const songs=Array.isArray(rows?.[0]?.songs)?rows[0].songs:null;
+    const song=songs?.find(s=>s.id===songId);
+    if(!song)throw Error("Song missing");
+    const existing=Array.isArray(song.minuss)?song.minuss:(song.minus?[song.minus]:[]);
+    if(!existing.some(f=>f.url===record.file.url)){
+      const list=[...existing,record.file];
+      const next=songs.map(s=>s.id===songId?{...s,minuss:list,minus:record.file}:s);
+      try{await boundedQuery(target.table,"PATCH",{songs:next},filter);}catch(_){}
+    }
+    const confirmed=(await songCopyRead(target.table,target.id))?.[0]?.songs?.find(s=>s.id===songId);
+    if(!confirmed?.minuss?.some(f=>f.url===record.file.url))throw Error("Save could not be verified");
+    record.verified=true;
+    cacheInvalidate(target.table);
+    vocalState.saved={target,songId};
+    status.textContent="Минус добавлен: "+target.name+" · "+confirmed.name+". Остальные дорожки не изменились.";
+  }catch(_){status.textContent="Не удалось подтвердить сохранение. Попробуй ещё раз: повтор не создаст копию.";}
+  finally{
+    vocalState.saving=false;
+    for(const id of ["to","song","run","file","mode"])vocalEl(id).disabled=false;
+    updateVocalSave();
+  }
+}
+async function openVocalDestination(){
+  if(CU!=="admin" || !vocalState.saved)return;
+  const {target,songId}=vocalState.saved;
+  for(const audio of document.querySelectorAll("#page-vocal-tool audio"))audio.pause();
+  if(target.ctx==="student")await openSt(target.id);else await openEn(target.id);
+  await openSong(songId,target.ctx);
+  if(document.getElementById("page-song").classList.contains("active"))switchTab("minus",document.querySelectorAll(".tab-row .tab-btn")[2]);
 }
 
 function openHashtags() {
