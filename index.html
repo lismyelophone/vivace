@@ -263,14 +263,6 @@ footer span{color:var(--indigo-light);}
 .score-note-header{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin-bottom:.45rem}
 .score-note-name{min-width:0;overflow-wrap:anywhere;flex:1 1 11rem;color:var(--text);font-size:.84rem}
 .score-note-open{color:var(--indigo-light);font-size:.82rem}
-.score-image-view{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:#151422}
-.score-image-toolbar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.45rem;background:#211e33;padding:.45rem;border-bottom:1px solid var(--border)}
-.score-image-toolbar button{min-width:44px;min-height:44px;color:var(--text);font-size:1rem}
-.score-image-toolbar button:disabled{opacity:.42;cursor:default}
-.score-image-toolbar button:focus-visible{outline:2px solid var(--indigo-light);outline-offset:2px}
-.score-image-percent{min-width:5ch;text-align:center;color:var(--text-muted);font-size:.82rem;font-variant-numeric:tabular-nums}
-.score-image-shell{max-width:100%;max-height:72vh;padding:7px;overflow:auto;overscroll-behavior:contain}
-.score-note-image{display:block;width:auto;height:auto;max-width:none;margin-inline:auto;border-radius:4px}
 .score-pdf{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
 .score-pdf summary{padding:.6rem .8rem;cursor:pointer;color:var(--text);font-size:.85rem}
 .score-pdf-slot>p{padding:.6rem .8rem;color:var(--text-muted)}
@@ -800,6 +792,35 @@ async function pitchWithSignalsmith(buffer,steps,valid) {
 .vocal-original-action:focus-visible{outline:2px solid #d5c9ff;outline-offset:2px}
 #orig-player .media-hdr:has(.vocal-original-action){flex-wrap:wrap}
 #orig-player .media-hdr:has(.vocal-original-action) .media-name{min-width:7rem}
+</style>
+<style>
+.score-image-trigger{display:grid;place-items:center;gap:.45rem;width:100%;padding:.55rem;border:1px solid var(--border);border-radius:8px;background:var(--surface2,#201a2a);color:var(--text);font:inherit;cursor:zoom-in}
+.score-image-trigger img{display:block;max-width:100%;max-height:min(230px,36vh);width:auto;height:auto;object-fit:contain;background:white;border-radius:4px}
+.score-image-trigger span{font-size:.87rem;color:var(--indigo-light,#cabaff)}
+body.score-full-open{overflow:hidden}
+.score-full{position:fixed;inset:0;z-index:114;display:flex;flex-direction:column;box-sizing:border-box;min-width:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);background:#12101b;color:#f5efff}
+.score-full-bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:.42rem;padding:.45rem .65rem;background:#231d32;border-bottom:1px solid #554b6a}
+.score-full-name{flex:1 1 11rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.95rem;font-weight:600}
+.score-full-controls{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap}
+.score-full-controls button{font:inherit;min-width:42px;min-height:44px;background:#322849;border:1px solid #736490;color:#f5efff;border-radius:7px;padding:.3rem .6rem;cursor:pointer}
+.score-full-controls button:disabled{opacity:.5;cursor:default}
+.score-full :focus-visible,.score-image-trigger:focus-visible{outline:2px solid #d5c9ff;outline-offset:-2px}
+.score-full-controls output{min-width:3.1em;text-align:center;font-size:.84rem}
+.score-full-paper{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.score-full-paper-inner{box-sizing:border-box;display:grid;min-width:100%;min-height:100%;width:max-content;height:max-content;place-items:center;padding:8px}
+.score-full-paper img{display:block;max-width:none;height:auto;background:white;border-radius:3px;box-shadow:0 5px 25px #0008}
+.score-full-paper img[hidden]{display:none}
+.score-full-status{padding:1rem;text-align:center;margin:auto}
+.score-full-status:empty{display:none}
+body.score-full-open .vivace-mini-shell{z-index:116}
+body.score-full-open.vivace-mini-open .score-full{padding-bottom:calc(var(--vivace-mini-height,106px) + 24px + env(safe-area-inset-bottom,0px))}
+@media(max-width:700px){
+  body.score-full-open .vivace-mini-shell{top:calc(6px + env(safe-area-inset-top,0px))}
+  body.score-full-open .vivace-mini-shell :is(video,iframe){max-height:min(140px,26dvh)!important;min-height:60px;height:auto}
+  body.score-full-open.vivace-mini-open .score-full{padding-top:calc(var(--vivace-mini-height,106px) + 12px + env(safe-area-inset-top,0px));padding-bottom:env(safe-area-inset-bottom,0px)}
+  .score-full-bar{padding:.32rem .5rem}
+  .score-full-name{flex-basis:100%}
+}
 </style>
 </head>
 <body>
@@ -1544,6 +1565,7 @@ function toast(m) { const e = document.getElementById("toast"); e.textContent = 
 function showInd(id) { const e = document.getElementById(id); e.classList.add("show"); setTimeout(() => e.classList.remove("show"), 2000); }
 function eCmd(c) { document.execCommand(c, false, null); }
 function switchTab(n, b) {
+  if(n!=="notes")closeScoreImageFull(false);
   document.querySelectorAll("#page-song .tab-btn").forEach(x => x.classList.remove("act"));
   document.querySelectorAll("#page-song .tab-p").forEach(x => x.classList.remove("act"));
   if (b) b.classList.add("act"); else document.querySelector(".tab-row .tab-btn").classList.add("act");
@@ -2297,12 +2319,10 @@ function renderSongFiles(pid, files, emptyId, type) {
 }
 const scorePdfViewerMarkup = "\u003c!doctype html>\u003chtml lang=\"ru\">\u003chead>\n\u003cmeta charset=\"utf-8\">\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\u003cmeta name=\"referrer\" content=\"no-referrer\">\n\u003cstyle>\n*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#151422;color:#f2effb;font:14px/1.35 system-ui,sans-serif}\nheader{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:8px;background:#211e33;border-bottom:1px solid #474164}\nbutton{color:inherit;background:#302a49;border:1px solid #6b638c;border-radius:7px;min-width:42px;min-height:42px;font:inherit;cursor:pointer}\nbutton:disabled{opacity:.42;cursor:default}button:focus-visible{outline:2px solid #d5c9ff;outline-offset:2px}\noutput{min-width:5ch;text-align:center}#status{padding:10px;text-align:center;color:#e3def1}#status:empty{display:none}\n#paper{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:7px}\ncanvas{display:block;background:white;margin:auto;max-width:none}canvas[hidden]{display:none}\n\u003c/style>\u003c/head>\n\u003cbody>\n\u003cheader aria-label=\"Управление просмотром PDF\">\n\u003cbutton id=\"prev\" type=\"button\" aria-label=\"Предыдущая страница\" disabled>‹\u003c/button>\n\u003coutput id=\"page\" aria-live=\"polite\">– / –\u003c/output>\n\u003cbutton id=\"next\" type=\"button\" aria-label=\"Следующая страница\" disabled>›\u003c/button>\n\u003cbutton id=\"minus\" type=\"button\" aria-label=\"Уменьшить ноты\" disabled>−\u003c/button>\n\u003cbutton id=\"plus\" type=\"button\" aria-label=\"Увеличить ноты\" disabled>+\u003c/button>\n\u003c/header>\n\u003cdiv id=\"status\" role=\"status\">Загружаем ноты…\u003c/div>\n\u003cmain id=\"paper\">\u003ccanvas id=\"canvas\" role=\"img\" aria-label=\"Страница нот\" hidden>\u003c/canvas>\u003c/main>\n\u003cscript type=\"module\">\nconst root=\"https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/\";\nconst el=id=>document.getElementById(id);\nconst prev=el(\"prev\"),next=el(\"next\"),minus=el(\"minus\"),plus=el(\"plus\"),pageLabel=el(\"page\");\nconst status=el(\"status\"),canvas=el(\"canvas\"),paper=el(\"paper\");\nlet pdf=null,pageNumber=1,zoom=1,drawing=false,redraw=false,requested=false;\nfunction controls() {\n  prev.disabled=drawing||!pdf||pageNumber===1;\n  next.disabled=drawing||!pdf||pageNumber===pdf.numPages;\n  minus.disabled=drawing||!pdf||zoom\u003c=.75;\n  plus.disabled=drawing||!pdf||zoom>=2.5;\n}\nasync function render() {\n  if (!pdf) return;\n  if (drawing) { redraw=true;return; }\n  drawing=true; controls();\n  try {\n    pageLabel.textContent=pageNumber+\" / \"+pdf.numPages;\n    const page=await pdf.getPage(pageNumber);\n    const natural=page.getViewport({scale:1});\n    const fit=Math.max(100,paper.clientWidth-16)/natural.width;\n    const viewport=page.getViewport({scale:Math.min(1.7,fit)*zoom});\n    const resolution=Math.min(devicePixelRatio||1,2,Math.sqrt(10000000/(viewport.width*viewport.height)));\n    canvas.width=Math.max(1,Math.floor(viewport.width*resolution));\n    canvas.height=Math.max(1,Math.floor(viewport.height*resolution));\n    canvas.style.width=Math.floor(viewport.width)+\"px\";\n    canvas.style.height=Math.floor(viewport.height)+\"px\";\n    await page.render({canvas,viewport,transform:[resolution,0,0,resolution,0,0]}).promise;\n    canvas.setAttribute(\"aria-label\",\"Ноты, страница \"+pageNumber+\" из \"+pdf.numPages);\n    canvas.hidden=false; status.textContent=\"\";\n  } catch (_) {\n    canvas.hidden=true; status.textContent=\"Не удалось показать страницу. Открой PDF в новой вкладке.\";\n  } finally { drawing=false; controls(); if(redraw){redraw=false;void render();} }\n}\nprev.onclick=()=>{if(pageNumber>1){pageNumber--;paper.scrollTop=0;void render();}};\nnext.onclick=()=>{if(pageNumber\u003cpdf.numPages){pageNumber++;paper.scrollTop=0;void render();}};\nminus.onclick=()=>{zoom=Math.max(.75,zoom-.25);void render();};\nplus.onclick=()=>{zoom=Math.min(2.5,zoom+.25);void render();};\nconst resized=()=>{ if (pdf) void render(); };\nif (typeof ResizeObserver===\"function\") {\n  let width=0;\n  new ResizeObserver(()=>{if(width!==paper.clientWidth){width=paper.clientWidth;resized();}}).observe(paper);\n} else addEventListener(\"resize\",resized);\naddEventListener(\"message\",async event=>{\n  if (event.source!==parent || event.data?.kind!==\"vivace-score-pdf\" || requested) return;\n  requested=true;\n  if (!(event.data.buffer instanceof ArrayBuffer)) {\n    status.textContent=\"Не удалось загрузить PDF. Открой его в новой вкладке.\";\n    return;\n  }\n  try {\n    const lib=await import(root+\"legacy/build/pdf.min.mjs\");\n    lib.GlobalWorkerOptions.workerSrc=root+\"legacy/build/pdf.worker.min.mjs\";\n    pdf=await lib.getDocument({\n      data:new Uint8Array(event.data.buffer), cMapUrl:root+\"cmaps/\", cMapPacked:true,\n      standardFontDataUrl:root+\"standard_fonts/\", wasmUrl:root+\"wasm/\",\n      isEvalSupported:false, enableXfa:false\n    }).promise;\n    await render();\n  } catch (_) {\n    status.textContent=\"Не удалось открыть PDF здесь. Открой его в новой вкладке.\";\n  }\n});\nparent.postMessage({kind:\"vivace-score-ready\"},\"*\");\n\u003c/script>\u003c/body>\u003c/html>\n";
 let scorePdfReaders = [];
-let scoreImageReaders = [];
 function clearScoreReaders() {
   for (const reader of scorePdfReaders) reader.close();
   scorePdfReaders = [];
-  for (const reader of scoreImageReaders) reader.close();
-  scoreImageReaders = [];
+  closeScoreImageFull(false);
 }
 function noteAssetUrl(raw) {
   if (typeof raw !== "string" || !raw.trim()) return null;
@@ -2364,48 +2384,74 @@ function activateScoreNotes() {
   if (scorePdfReaders.length!==1) return;
   const reader=scorePdfReaders[0];reader.panel.open=true;reader.show();
 }
-function makeScoreImageViewer(url, name) {
-  const view = document.createElement("section"); view.className = "score-image-view";
-  const bar = document.createElement("div"); bar.className = "score-image-toolbar";
-  bar.setAttribute("role","group");bar.setAttribute("aria-label","Масштаб нот-картинки");
-  const shell = document.createElement("div"); shell.className = "score-image-shell";
-  const img = document.createElement("img");img.alt=name;img.loading="lazy";img.className="score-note-image";
-  const value = document.createElement("output"); value.className="score-image-percent";
-  value.setAttribute("aria-live","polite");
-  const levels=[50,75,100,125,150,175,200,225,250,275,300];
-  let step=2;
-  function fit() {
-    const loaded=img.complete && img.naturalWidth>0;
-    const available=shell.clientWidth-16;
-    value.textContent=levels[step]+"%";
-    less.disabled=!loaded||step===0;
-    more.disabled=!loaded||step===levels.length-1;
-    if(loaded && available>0) img.style.width=Math.max(1,Math.round(Math.min(img.naturalWidth,available)*levels[step]/100))+"px";
+let scoreImageFull=null;
+function closeScoreImageFull(restoreFocus=true){
+  if(!scoreImageFull)return;
+  const {overlay,trigger,clean}=scoreImageFull;
+  scoreImageFull=null;clean();overlay.remove();
+  document.body.classList.remove("score-full-open");
+  if(restoreFocus&&trigger.isConnected)trigger.focus({preventScroll:true});
+}
+function openScoreImageFull(url,name,trigger){
+  closeScoreImageFull(false);
+  const overlay=document.createElement("section");overlay.className="score-full";
+  overlay.setAttribute("role","dialog");overlay.setAttribute("aria-label","Ноты на весь экран");
+  const bar=document.createElement("div");bar.className="score-full-bar";
+  const title=document.createElement("div");title.className="score-full-name"; title.textContent=name;title.title=name;
+  const controls=document.createElement("div");controls.className="score-full-controls";
+  const paper=document.createElement("div");paper.className="score-full-paper";paper.tabIndex=0;
+  paper.setAttribute("aria-label","Лист нот, можно прокручивать");
+  const inner=document.createElement("div");inner.className="score-full-paper-inner";
+  const status=document.createElement("div");status.className="score-full-status";status.setAttribute("role","status");status.textContent="Загружаем ноты…";
+  const img=document.createElement("img");img.alt=name;img.hidden=true;
+  const level=document.createElement("output");level.setAttribute("aria-live","polite");level.setAttribute("aria-label","Масштаб нот");
+  const scales=[50,75,100,125,150,175,200,250,300,350,400];let step=2;
+  const btn=(label,visible,act)=>{const b=document.createElement("button");b.type="button";b.textContent=visible;b.setAttribute("aria-label",label);b.onclick=act;return b;};
+  const less=btn("Уменьшить ноты","−",()=>change(step-1));
+  const more=btn("Увеличить ноты","+",()=>change(step+1));
+  const fit=btn("Показать весь лист","Весь лист",()=>change(2));
+  const done=btn("Закрыть полноэкранные ноты","✕",()=>closeScoreImageFull());
+  const loaded=()=>img.naturalWidth>0;
+  function paint(){
+    level.textContent=scales[step]+"%";
+    less.disabled=!loaded()||step===0;
+    more.disabled=!loaded()||step===scales.length-1;
+    fit.disabled=!loaded()||step===2;
+    if(!loaded())return;
+    const available=Math.min(
+      Math.max(1,paper.clientWidth-16),
+      Math.max(1,paper.clientHeight-16)*img.naturalWidth/img.naturalHeight
+    );
+    img.style.width=Math.max(1,Math.floor(available*scales[step]/100))+"px";
   }
-  function change(delta) {
-    const old=img.offsetWidth||1;
-    const center=(shell.scrollLeft+shell.clientWidth/2)/old;
-    step=Math.max(0,Math.min(levels.length-1,step+delta)); fit();
-    shell.scrollLeft=Math.round(center*img.offsetWidth-shell.clientWidth/2);
+  function change(n){
+    // After scaling, keep the same part of the score in the middle where possible.
+    const old=img.getBoundingClientRect(), box=paper.getBoundingClientRect();
+    const x=(box.left+box.width/2-old.left)/(old.width||1), y=(box.top+box.height/2-old.top)/(old.height||1);
+    step=Math.max(0,Math.min(scales.length-1,n));paint();
+    const now=img.getBoundingClientRect();
+    paper.scrollLeft+=now.left+now.width*x-(box.left+box.width/2);
+    paper.scrollTop+=now.top+now.height*y-(box.top+box.height/2);
   }
-  function button(text,label,delta) {
-    const b=document.createElement("button");b.type="button";b.className="btn-ghost";b.textContent=text;
-    b.setAttribute("aria-label",label);b.title=label;b.disabled=true;
-    b.addEventListener("click",()=>change(delta));
-    return b;
-  }
-  const less=button("−","Уменьшить картинку с нотами",-1),more=button("+","Увеличить картинку с нотами",1);
-  bar.append(less,value,more); shell.append(img);view.append(bar,shell);
-  img.addEventListener("load",fit);img.addEventListener("error",fit);
-  let stop=()=>window.removeEventListener("resize",fit);
-  if (typeof ResizeObserver==="function") {
-    let width=0;
-    const observer=new ResizeObserver(()=>{if(width!==shell.clientWidth){width=shell.clientWidth;fit();}});
-    observer.observe(shell); stop=()=>observer.disconnect();
-  } else window.addEventListener("resize",fit);
-  scoreImageReaders.push({close:stop});
-  img.src=url.href; fit();
-  return view;
+  function keys(e){if(e.key==="Escape"){e.preventDefault();closeScoreImageFull();}}
+  controls.append(less,level,more,fit,done);bar.append(title,controls);inner.append(status,img);paper.append(inner);overlay.append(bar,paper);
+  document.body.append(overlay);document.body.classList.add("score-full-open");
+  let observer=null;
+  if(typeof ResizeObserver==="function"){observer=new ResizeObserver(paint);observer.observe(paper);}
+  else window.addEventListener("resize",paint);
+  document.addEventListener("keydown",keys,true);
+  scoreImageFull={overlay,trigger,clean(){observer?.disconnect();window.removeEventListener("resize",paint);document.removeEventListener("keydown",keys,true);}};
+  img.onload=()=>{status.textContent="";img.hidden=false;paint();};
+  img.onerror=()=>{status.textContent="Не удалось загрузить ноты. Закрой просмотр и попробуй снова.";paint();};
+  img.src=url.href;paint();done.focus({preventScroll:true});
+}
+function makeScoreImageViewer(url,name){
+  const button=document.createElement("button");button.type="button";button.className="score-image-trigger";
+  button.setAttribute("aria-label","Открыть ноты на весь экран: "+name);
+  const img=document.createElement("img");img.alt=name;img.loading="lazy";img.src=url.href;
+  const hint=document.createElement("span");hint.textContent="Открыть на весь экран";
+  button.append(img,hint);button.onclick=()=>openScoreImageFull(url,name,button);
+  return button;
 }
 
 function renderNotes(notes) {
@@ -3133,7 +3179,7 @@ async function doLogin() {
   if (er && er.length) { CU = {type:"ensemble",id:er[0].id,name:er[0].name}; localStorage.setItem("vcu",JSON.stringify(CU)); updateNav(); closeM("modal-login"); btn.textContent="Войти"; btn.disabled=false; await openEn(er[0].id); return; }
   errEl.textContent = "Неверный логин или пароль"; errEl.style.display = "block"; btn.textContent = "Войти"; btn.disabled = false;
 }
-function doLogout() { window.VivaceMini?.close();
+function doLogout() { closeScoreImageFull(false); window.VivaceMini?.close();
   if(CU === "admin") clearLiveVocalSession(); clearVivaceView(); CU = null; localStorage.removeItem("vcu"); updateNav(); goHome(); toast("Вы вышли"); }
 
 async function createAdminProfile(table) {
